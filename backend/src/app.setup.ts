@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { RestrictedOriginIoAdapter } from './notifications/socket-io.adapter';
 
 export const API_PREFIX = 'api';
 export const SWAGGER_PATH = `${API_PREFIX}/docs`;
@@ -31,6 +32,9 @@ export function configureApp(app: INestApplication): void {
     origin: origins,
     credentials: true,
   });
+
+  // Socket.IO (real-time notifications) uses the same origin allow-list.
+  app.useWebSocketAdapter(new RestrictedOriginIoAdapter(app, origins));
 }
 
 export function setupSwagger(app: INestApplication): void {

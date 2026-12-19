@@ -14,7 +14,8 @@ import {
 import { pageArgs, Paginated, toPage } from '../common/pagination';
 import { isPrismaError, PrismaCode } from '../common/prisma-errors';
 import { rejectNullFields } from '../common/validation';
-import { CrmEvent, CrmEventsService } from '../events/crm-events';
+import type { CrmEvent } from '../events/crm-events';
+import { NotificationsService } from '../notifications/notifications.service';
 import { DealsService } from '../deals/deals.service';
 import { Prisma, TaskStatus } from '../generated/prisma/client';
 import { LeadsService } from '../leads/leads.service';
@@ -31,7 +32,7 @@ type Link = TaskLink;
 export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly events: CrmEventsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -60,7 +61,7 @@ export class TasksService {
         'A task must be linked to exactly one of leadId or dealId',
       );
     }
-    const task = await this.prisma.$transaction(async (tx) => {
+    const { task } = await this.notifications.run(async (tx) => {
       await this.assertLinkAccessible(tx, user, link);
       const assigneeId = (await resolveAssignee(
         tx,
@@ -70,7 +71,7 @@ export class TasksService {
         'tasks',
       ))!;
       await assertAssigneeCanAccessLink(tx, assigneeId, link);
-      return tx.task.create({
+      const task = await tx.task.create({
         data: {
           title: dto.title,
           description: dto.description,
@@ -82,8 +83,9 @@ export class TasksService {
         },
         select: taskSelect,
       });
+      return { task, events: taskAssigned(task.id, assigneeId, null, user.id) };
     });
-    this.events.publish(taskAssigned(task.id, task.assigneeId, null, user.id));
+
     return toTaskResponse(task);
   }
 
@@ -155,7 +157,7 @@ export class TasksService {
     }
     const link = requireOneLink(dto.leadId, dto.dealId);
 
-    const { task, events } = await this.prisma.$transaction(async (tx) => {
+    const { task } = await this.notifications.run(async (tx) => {
       if (!(await lockRow(tx, 'tasks', id))) throw notFound('Task');
       const current = await tx.task.findFirst({
         where: { id, ...TasksService.scope(user) },
@@ -209,7 +211,6 @@ export class TasksService {
           : [];
       return { task, events };
     });
-    this.events.publish(events);
     return toTaskResponse(task);
   }
 
