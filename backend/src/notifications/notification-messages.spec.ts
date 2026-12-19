@@ -73,7 +73,7 @@ describe('toNotification', () => {
     ).toMatchObject({
       userId: 'u1',
       type: 'DEAL_STAGE_CHANGED',
-      message: 'Deal "Acme renewal" moved from PROPOSAL to WON.',
+      message: 'Deal "Acme renewal" moved from Proposal to Won.',
     });
   });
 

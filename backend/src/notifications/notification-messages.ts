@@ -1,6 +1,10 @@
 import type { CrmEvent } from '../events/crm-events';
 import type { Prisma } from '../generated/prisma/client';
 
+/** Human-readable stage for message text, e.g. NEGOTIATION -> Negotiation. Metadata keeps the enum. */
+const stageLabel = (stage: string): string =>
+  stage.charAt(0) + stage.slice(1).toLowerCase();
+
 export const NotificationType = {
   LeadAssigned: 'LEAD_ASSIGNED',
   DealAssigned: 'DEAL_ASSIGNED',
@@ -63,7 +67,7 @@ export function toNotification(
         userId: event.ownerId,
         type: NotificationType.DealStageChanged,
         title: 'Deal stage changed',
-        message: `Deal ${quoted(names.deals.get(event.dealId))} moved from ${event.previousStage} to ${event.newStage}.`,
+        message: `Deal ${quoted(names.deals.get(event.dealId))} moved from ${stageLabel(event.previousStage)} to ${stageLabel(event.newStage)}.`,
         metadata: {
           dealId: event.dealId,
           actorId: event.actorId,

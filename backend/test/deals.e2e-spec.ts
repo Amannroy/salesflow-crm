@@ -113,6 +113,8 @@ describe('Deals (e2e)', () => {
         { expectedClosingDate: '2027-02-30' },
         { expectedClosingDate: '31/03/2027' },
         { stage: 'CLOSED' },
+        { stage: null },
+        { ownerId: null },
         { leadId: MISSING_ID },
       ]) {
         await api.post('/deals', dealBody(bad), rep1).expect(400);

@@ -1,15 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsEnum,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-  Matches,
-} from 'class-validator';
+import { IsEnum, IsString, IsUUID, Length, Matches } from 'class-validator';
 import { trimString } from '../../auth/dto/transforms';
-import { DATE_ONLY, MONEY, toMoneyString } from '../../common/validation';
+import {
+  IsOptionalNotNull,
+  DATE_ONLY,
+  MONEY,
+  toMoneyString,
+} from '../../common/validation';
 import { DealStage } from '../../generated/prisma/client';
 
 export class CreateDealDto {
@@ -44,7 +42,7 @@ export class CreateDealDto {
   expectedClosingDate: string;
 
   @ApiPropertyOptional({ enum: DealStage, default: 'PROSPECTING' })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEnum(DealStage)
   stage?: DealStage;
 
@@ -53,7 +51,7 @@ export class CreateDealDto {
     description:
       'ADMIN: a sales rep or yourself (default yourself). SALES_REP: omit or your own id.',
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsUUID()
   ownerId?: string;
 }

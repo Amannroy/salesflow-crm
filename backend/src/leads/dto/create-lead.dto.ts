@@ -15,6 +15,7 @@ import {
   EDITABLE_LEAD_STATUSES,
   type EditableLeadStatus,
 } from '../lead-status';
+import { IsOptionalNotNull } from '../../common/validation';
 
 export class CreateLeadDto {
   @ApiProperty({ example: 'Rahul Mehta', maxLength: 150 })
@@ -57,7 +58,7 @@ export class CreateLeadDto {
     default: 'NEW',
     description: 'CONVERTED is set only by POST /leads/{id}/convert',
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsIn(EDITABLE_LEAD_STATUSES)
   status?: EditableLeadStatus;
 
