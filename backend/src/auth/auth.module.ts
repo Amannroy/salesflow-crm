@@ -12,6 +12,7 @@ import {
   JWT_ISSUER,
 } from './auth.constants';
 import { AuthController } from './auth.controller';
+import { AccessTokenVerifier } from './access-token.verifier';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
@@ -58,11 +59,13 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   providers: [
     AuthService,
     PasswordService,
+    AccessTokenVerifier,
     JwtStrategy,
     // Global guards run in this order for every route:
     // 1. authenticate (unless @Public), 2. check @Roles.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
+  exports: [AccessTokenVerifier],
 })
 export class AuthModule {}

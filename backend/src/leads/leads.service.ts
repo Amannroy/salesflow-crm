@@ -8,7 +8,8 @@ import { isAdmin, lockRow, notFound, resolveAssignee } from '../common/access';
 import { pageArgs, Paginated, toPage } from '../common/pagination';
 import { isPrismaError, PrismaCode } from '../common/prisma-errors';
 import { rejectNullFields } from '../common/validation';
-import { CrmEvent, CrmEventsService } from '../events/crm-events';
+import type { CrmEvent } from '../events/crm-events';
+import { NotificationsService } from '../notifications/notifications.service';
 import { LeadStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { moveOpenTasks } from '../tasks/task-policy';
@@ -24,7 +25,7 @@ const DUPLICATE_EMAIL = 'A lead with this email already exists';
 export class LeadsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly events: CrmEventsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Record-level scope: a SALES_REP only ever sees leads assigned to them. */
@@ -37,7 +38,7 @@ export class LeadsService {
     dto: CreateLeadDto,
   ): Promise<LeadResponse> {
     const { assignedUserId, ...data } = dto;
-    const { lead, events } = await this.write(async (tx) => {
+    const { lead } = await this.write(async (tx) => {
       const assignee = await resolveAssignee(
         tx,
         user,
@@ -51,7 +52,6 @@ export class LeadsService {
       });
       return { lead, events: assignedEvent(lead.id, assignee, null, user.id) };
     });
-    this.events.publish(events);
     return toLeadResponse(lead, user);
   }
 
@@ -126,7 +126,7 @@ export class LeadsService {
     rejectNullFields(dto, ['assignedUserId']);
     const { assignedUserId, ...data } = dto;
 
-    const { lead, events } = await this.write(async (tx) => {
+    const { lead } = await this.write(async (tx) => {
       // Lock first, then check access: a concurrent reassignment cannot
       // change the answer between the check and the update.
       if (!(await lockRow(tx, 'leads', id))) throw notFound('Lead');
@@ -178,7 +178,6 @@ export class LeadsService {
       }
       return { lead, events };
     });
-    this.events.publish(events);
     return toLeadResponse(lead, user);
   }
 
@@ -199,11 +198,11 @@ export class LeadsService {
   }
 
   /** Runs a write transaction and maps the duplicate-email violation to 409. */
-  private async write<T>(
+  private async write<T extends { events: CrmEvent[] }>(
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
     try {
-      return await this.prisma.$transaction(fn);
+      return await this.notifications.run(fn);
     } catch (error) {
       if (isPrismaError(error, PrismaCode.UniqueViolation)) {
         throw new ConflictException(DUPLICATE_EMAIL);

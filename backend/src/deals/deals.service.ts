@@ -14,7 +14,8 @@ import {
 import { pageArgs, Paginated, toPage } from '../common/pagination';
 import { isPrismaError, PrismaCode } from '../common/prisma-errors';
 import { parseDateOnly, rejectNullFields } from '../common/validation';
-import { CrmEvent, CrmEventsService } from '../events/crm-events';
+import type { CrmEvent } from '../events/crm-events';
+import { NotificationsService } from '../notifications/notifications.service';
 import { LeadStatus, Prisma } from '../generated/prisma/client';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,7 +30,7 @@ import { UpdateDealDto } from './dto/update-deal.dto';
 export class DealsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly events: CrmEventsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Record-level scope: a SALES_REP only ever sees deals they own. */
@@ -41,7 +42,7 @@ export class DealsService {
     user: AuthenticatedUser,
     dto: CreateDealDto,
   ): Promise<DealResponse> {
-    const deal = await this.prisma.$transaction(async (tx) => {
+    const { deal } = await this.notifications.run(async (tx) => {
       const ownerId = (await resolveAssignee(
         tx,
         user,
@@ -49,7 +50,7 @@ export class DealsService {
         user.id,
         'deals',
       ))!;
-      return tx.deal.create({
+      const deal = await tx.deal.create({
         data: {
           name: dto.name,
           value: dto.value,
@@ -59,8 +60,8 @@ export class DealsService {
         },
         select: dealSelect,
       });
+      return { deal, events: ownerAssigned(deal.id, ownerId, null, user.id) };
     });
-    this.events.publish(ownerAssigned(deal.id, deal.ownerId, null, user.id));
     return toDealResponse(deal, user);
   }
 
@@ -74,9 +75,9 @@ export class DealsService {
     leadId: string,
     dto: ConvertLeadDto,
   ): Promise<DealResponse> {
-    let deal;
+    let deal: Prisma.DealGetPayload<{ select: typeof dealSelect }>;
     try {
-      deal = await this.prisma.$transaction(async (tx) => {
+      ({ deal } = await this.notifications.run(async (tx) => {
         if (!(await lockRow(tx, 'leads', leadId))) throw notFound('Lead');
         const lead = await tx.lead.findFirst({
           where: { id: leadId, ...LeadsService.scope(user) },
@@ -120,15 +121,18 @@ export class DealsService {
           where: { id: leadId },
           data: { status: LeadStatus.CONVERTED },
         });
-        return created;
-      });
+        return {
+          deal: created,
+          events: ownerAssigned(created.id, ownerId, null, user.id),
+        };
+      }));
     } catch (error) {
       if (isPrismaError(error, PrismaCode.UniqueViolation)) {
         throw new ConflictException('Lead has already been converted');
       }
       throw error;
     }
-    this.events.publish(ownerAssigned(deal.id, deal.ownerId, null, user.id));
+
     return toDealResponse(deal, user);
   }
 
@@ -189,7 +193,7 @@ export class DealsService {
     dto: UpdateDealDto,
   ): Promise<DealResponse> {
     rejectNullFields(dto);
-    const { deal, events } = await this.prisma.$transaction(async (tx) => {
+    const { deal } = await this.notifications.run(async (tx) => {
       const current = await this.lockAccessible(tx, user, id);
 
       let ownerId = current.ownerId;
@@ -258,7 +262,6 @@ export class DealsService {
       }
       return { deal, events };
     });
-    this.events.publish(events);
     return toDealResponse(deal, user);
   }
 
