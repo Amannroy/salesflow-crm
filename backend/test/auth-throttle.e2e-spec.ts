@@ -47,13 +47,11 @@ describe('Auth rate limiting (e2e)', () => {
   });
 
   it('counts register separately from login', async () => {
-    const res = await api()
-      .post('/api/auth/register')
-      .send({
-        name: 'Asha',
-        email: 'asha@example.com',
-        password: 'Correct-Horse-42',
-      });
+    const res = await api().post('/api/auth/register').send({
+      name: 'Asha',
+      email: 'asha@example.com',
+      password: 'Correct-Horse-42',
+    });
     expect(res.status).toBe(201);
   });
 
