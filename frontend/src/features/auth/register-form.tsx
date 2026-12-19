@@ -17,12 +17,14 @@ const PASSWORD_MAX_BYTES = 72;
 
 type Errors = Partial<Record<"name" | "email" | "password" | "confirm", string>>;
 
+const EMPTY_FORM = { name: "", email: "", password: "", confirm: "" };
+
 export function RegisterForm() {
   const router = useRouter();
   const login = useLogin();
   useRedirectWhenSignedIn("/dashboard");
 
-  const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
+  const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
@@ -55,6 +57,9 @@ export function RegisterForm() {
       const email = form.email.trim();
       await api.auth.register(form.name.trim(), email, form.password);
       await login(email, form.password);
+      // Next keeps this page alive (hidden) after navigating away: reset it.
+      setForm(EMPTY_FORM);
+      setPending(false);
       router.replace("/dashboard");
     } catch (caught) {
       setError(caught);

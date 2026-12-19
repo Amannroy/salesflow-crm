@@ -7,6 +7,7 @@ import { Card, PageHeader } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { NotificationItem } from "./notification-item";
+import { useClampedPage } from "@/lib/hooks";
 import { useNotificationActions, useNotificationList, useUnreadCount } from "./use-notifications";
 
 const FILTERS = [
@@ -21,6 +22,7 @@ export function NotificationsView() {
   const [page, setPage] = useState(1);
   const isRead = filter === "all" ? undefined : filter === "read";
   const list = useNotificationList({ page, limit: 15, isRead });
+  useClampedPage(page, setPage, list.data?.meta.totalPages);
   const unread = useUnreadCount();
   const { markRead, markAllRead } = useNotificationActions();
   // Relative times are computed against the time the list was loaded.
@@ -44,13 +46,12 @@ export function NotificationsView() {
         }
       />
       <Card>
-        <div role="tablist" aria-label="Filter notifications" className="flex gap-1 border-b border-slate-200 px-4 pt-3">
+        <div role="group" aria-label="Filter notifications" className="flex gap-1 border-b border-slate-200 px-4 pt-3">
           {FILTERS.map((option) => (
             <button
               key={option.value}
-              role="tab"
-              type="button"
-              aria-selected={filter === option.value}
+                type="button"
+              aria-pressed={filter === option.value}
               onClick={() => {
                 setFilter(option.value);
                 setPage(1);

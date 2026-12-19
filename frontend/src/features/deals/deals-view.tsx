@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { api, type DealListQuery } from "@/lib/api";
 import { isAdmin, useCurrentUser } from "@/lib/auth";
 import { MONEY_PATTERN, formatCalendarDate, formatMoney, humanize } from "@/lib/format";
-import { useAssignableUsers, useDebounced } from "@/lib/hooks";
+import { useAssignableUsers, useDebounced, useClampedPage } from "@/lib/hooks";
 import { invalidateCrm, queryKeys } from "@/lib/query-keys";
 import { DEAL_STAGES, type Deal, type DealSortField, type DealStage, type SortOrder } from "@/lib/types";
 import { DealDetailDialog } from "./deal-detail-dialog";
@@ -88,14 +88,19 @@ export function DealsView() {
     queryFn: () => api.deals.list(query),
     placeholderData: keepPreviousData,
   });
+  useClampedPage(page, setPage, deals.data?.meta.totalPages);
 
   const remove = useMutation({
     mutationFn: (deal: Deal) => api.deals.remove(deal.id),
     onSuccess: async (_, deal) => {
+      // Close the detail first (also when it came from ?open=) and drop its
+      // cached data, so the refetch below cannot show a 404 for it.
+      setDeleting(null);
+      closeDetail();
+      queryClient.removeQueries({ queryKey: [...queryKeys.deals, "detail", deal.id] });
+      queryClient.removeQueries({ queryKey: [...queryKeys.deals, "history", deal.id] });
       await invalidateCrm(queryClient);
       toast.success(`Deal "${deal.name}" deleted`);
-      setDeleting(null);
-      setSelectedId(null);
     },
   });
 

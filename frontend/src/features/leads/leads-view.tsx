@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { api, type LeadListQuery } from "@/lib/api";
 import { isAdmin, useCurrentUser } from "@/lib/auth";
 import { formatDate, humanize } from "@/lib/format";
-import { useAssignableUsers, useDebounced } from "@/lib/hooks";
+import { useAssignableUsers, useDebounced, useClampedPage } from "@/lib/hooks";
 import { invalidateCrm, queryKeys } from "@/lib/query-keys";
 import { LEAD_STATUSES, type Lead, type LeadSortField, type LeadStatus, type SortOrder } from "@/lib/types";
 import { ConvertLeadDialog } from "./convert-lead-dialog";
@@ -75,14 +75,18 @@ export function LeadsView() {
     queryFn: () => api.leads.list(query),
     placeholderData: keepPreviousData,
   });
+  useClampedPage(page, setPage, leads.data?.meta.totalPages);
 
   const remove = useMutation({
     mutationFn: (lead: Lead) => api.leads.remove(lead.id),
     onSuccess: async (_, lead) => {
+      // Close the detail first (also when it came from ?open=) and drop its
+      // cached data, so the refetch below cannot show a 404 for it.
+      setDeleting(null);
+      closeDetail();
+      queryClient.removeQueries({ queryKey: [...queryKeys.leads, "detail", lead.id] });
       await invalidateCrm(queryClient);
       toast.success(`Lead "${lead.name}" deleted`);
-      setDeleting(null);
-      setSelectedId(null);
     },
   });
 

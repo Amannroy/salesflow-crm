@@ -33,3 +33,17 @@ export function useAssignableUsers(): UserSummary[] {
   if (!admin) return [];
   return [{ id: user.id, name: `${user.name} (you)`, email: user.email }, ...(data ?? [])];
 }
+
+/**
+ * Keeps a page index in range when the last row of the last page goes away
+ * (deleted, reassigned, marked read under a filter): without it the list would
+ * show an empty page with no pagination to go back. Adjusting state during
+ * render is React's recommended pattern for state derived from new data.
+ */
+export function useClampedPage(
+  page: number,
+  setPage: (page: number) => void,
+  totalPages: number | undefined,
+) {
+  if (totalPages !== undefined && totalPages > 0 && page > totalPages) setPage(totalPages);
+}

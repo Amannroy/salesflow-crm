@@ -168,6 +168,18 @@ function RealtimeIndicator() {
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+
+  // Mobile drawer: move focus into it and close it with Escape.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    drawerCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   return (
     <div className="min-h-dvh">
@@ -200,6 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
               <Brand />
               <button
+                ref={drawerCloseRef}
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation"

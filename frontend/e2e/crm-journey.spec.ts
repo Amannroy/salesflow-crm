@@ -37,8 +37,15 @@ let leadId = "";
 let dealId = "";
 let leadsBefore = 0;
 
+// Screenshots leave out transient toasts and the Next.js dev-mode indicator.
+const SHOT_STYLE = "[data-sonner-toaster], nextjs-portal { display: none !important; }";
 const shot = (page: Page, name: string, fullPage = false) =>
-  page.screenshot({ path: path.join(SCREENSHOT_DIR, `${name}.png`), fullPage, caret: "initial" });
+  page.screenshot({
+    path: path.join(SCREENSHOT_DIR, `${name}.png`),
+    fullPage,
+    caret: "initial",
+    style: SHOT_STYLE,
+  });
 
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 
@@ -267,22 +274,22 @@ test("9. rep 1 creates linked tasks and updates their status; completed tasks ar
   await expect(overdueRow).toContainText("Overdue");
   await expect(upcomingRow).not.toContainText("Overdue");
 
-  await page.getByRole("tab", { name: "Overdue" }).click();
+  await page.getByRole("button", { name: "Overdue", exact: true }).click();
   await expect(overdueRow).toBeVisible();
   await expect(upcomingRow).toHaveCount(0);
-  await page.getByRole("tab", { name: "Upcoming" }).click();
+  await page.getByRole("button", { name: "Upcoming", exact: true }).click();
   await expect(upcomingRow).toBeVisible();
   await expect(overdueRow).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "All tasks" }).click();
+  await page.getByRole("button", { name: "All tasks", exact: true }).click();
   await overdueRow.getByLabel(`Status of ${overdueTask}`).selectOption("COMPLETED");
   await expectToast(page, `"${overdueTask}" is now completed`);
   await expect(overdueRow).not.toContainText("Overdue");
   await upcomingRow.getByLabel(`Status of ${upcomingTask}`).selectOption("IN_PROGRESS");
   await expectToast(page, `"${upcomingTask}" is now in progress`);
-  await page.getByRole("tab", { name: "Overdue" }).click();
+  await page.getByRole("button", { name: "Overdue", exact: true }).click();
   await expect(page.getByText("No tasks match this view")).toBeVisible();
-  await page.getByRole("tab", { name: "All tasks" }).click();
+  await page.getByRole("button", { name: "All tasks", exact: true }).click();
   await expect(overdueRow).toBeVisible();
   await shot(page, "07-tasks");
 });
@@ -336,8 +343,10 @@ test("11. admin views organization-wide data and gets clear deletion conflicts",
   await form.getByLabel("Source").fill("Event");
   await form.getByRole("button", { name: "Create lead" }).click();
   await expect(form).toBeHidden();
+  // Regression: delete straight after typing, while the debounced search
+  // request is still in flight. Its pre-delete result must not stay on screen
+  // (invalidateCrm cancels in-flight queries before refetching).
   await page.getByRole("searchbox", { name: "Search leads" }).fill(throwaway);
-  await expect(page.getByText(/Showing 1–1 of 1 leads/)).toBeVisible(); // search applied
   await page.getByRole("button", { name: `Delete ${throwaway}` }).click();
   await dialog(page, "Delete lead?").getByRole("button", { name: "Delete" }).click();
   await expectToast(page, `Lead "${throwaway}" deleted`);
@@ -399,14 +408,14 @@ test("13. notifications persist across reloads and missed ones are fetched after
   await page.goto("/notifications");
   await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible(); // session restored
   const list = page.getByTestId("notification-list");
-  await expect(list).toContainText(`Deal "${dealName}" moved from NEGOTIATION to WON.`);
-  await expect(list).toContainText(`Deal "${dealName}" moved from PROPOSAL to NEGOTIATION.`);
+  await expect(list).toContainText(`Deal "${dealName}" moved from Negotiation to Won.`);
+  await expect(list).toContainText(`Deal "${dealName}" moved from Proposal to Negotiation.`);
   await expect(list).toContainText(`Lead "${lead.name}" was assigned to you.`);
 
   await page.reload();
   await expect(list).toContainText(`Lead "${lead.name}" was assigned to you.`);
-  await page.getByRole("tab", { name: /Unread/ }).click();
-  await expect(list).toContainText("moved from NEGOTIATION to WON");
+  await page.getByRole("button", { name: /^Unread/ }).click();
+  await expect(list).toContainText("moved from Negotiation to Won");
   await shot(page, "09-notifications-page");
 
   await page.getByRole("button", { name: /^Notifications/ }).click();

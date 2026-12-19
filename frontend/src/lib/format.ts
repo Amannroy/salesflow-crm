@@ -57,7 +57,9 @@ const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 
 /** "5 minutes ago", "yesterday" and so on, relative to `now`. */
 export function formatRelative(iso: string, now: number): string {
-  const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
+  // Notifications are past events: clock skew or a later "now" must not
+  // render them as "in 5 seconds".
+  const seconds = Math.min(0, Math.round((new Date(iso).getTime() - now) / 1000));
   const abs = Math.abs(seconds);
   if (abs < 60) return relative.format(seconds, "second");
   if (abs < 3600) return relative.format(Math.round(seconds / 60), "minute");

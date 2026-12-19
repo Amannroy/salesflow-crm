@@ -215,6 +215,9 @@ function TaskForm({ task, preset, onDone }: { task: Task | null; preset?: TaskLi
         <Field label="Assignee" hint="The assignee must be an admin or the owner of the linked record.">
           {(props) => (
             <Select {...props} value={form.assigneeId} onChange={set("assigneeId")}>
+              {task && !assignable.some((person) => person.id === task.assigneeId) && (
+                <option value={task.assignee.id}>{task.assignee.name}</option>
+              )}
               {assignable.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}
