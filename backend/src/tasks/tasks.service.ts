@@ -22,9 +22,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { ListTasksQueryDto } from './dto/list-tasks.query';
 import { UpdateTaskDto } from './dto/update-task.dto';
+import { assertAssigneeCanAccessLink, TaskLink } from './task-policy';
 import { taskSelect, TaskResponse, toTaskResponse } from './task.select';
 
-type Link = { leadId: string; dealId: null } | { leadId: null; dealId: string };
+type Link = TaskLink;
 
 @Injectable()
 export class TasksService {
@@ -33,9 +34,20 @@ export class TasksService {
     private readonly events: CrmEventsService,
   ) {}
 
-  /** Record-level scope: a SALES_REP only ever sees tasks assigned to them. */
+  /**
+   * Record-level scope: a SALES_REP sees a task only while it is assigned to
+   * them AND they still own its linked lead or deal (see task-policy.ts).
+   */
   static scope(user: AuthenticatedUser): Prisma.TaskWhereInput {
-    return isAdmin(user) ? {} : { assigneeId: user.id };
+    return isAdmin(user)
+      ? {}
+      : {
+          assigneeId: user.id,
+          OR: [
+            { lead: { assignedUserId: user.id } },
+            { deal: { ownerId: user.id } },
+          ],
+        };
   }
 
   async create(
@@ -57,6 +69,7 @@ export class TasksService {
         user.id,
         'tasks',
       ))!;
+      await assertAssigneeCanAccessLink(tx, assigneeId, link);
       return tx.task.create({
         data: {
           title: dto.title,
@@ -146,7 +159,7 @@ export class TasksService {
       if (!(await lockRow(tx, 'tasks', id))) throw notFound('Task');
       const current = await tx.task.findFirst({
         where: { id, ...TasksService.scope(user) },
-        select: { assigneeId: true },
+        select: { assigneeId: true, leadId: true, dealId: true },
       });
       if (!current) throw notFound('Task');
 
@@ -167,6 +180,14 @@ export class TasksService {
           null,
           'tasks',
         ))!;
+      }
+      // The final assignee must be able to see the final linked record.
+      if (link || assigneeId !== current.assigneeId) {
+        await assertAssigneeCanAccessLink(
+          tx,
+          assigneeId,
+          link ?? (current as TaskLink),
+        );
       }
 
       const task = await tx.task.update({

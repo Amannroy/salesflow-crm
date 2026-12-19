@@ -312,11 +312,23 @@ describe('Tasks (e2e)', () => {
       expect(cleared.description).toBeNull();
     });
 
-    it('ADMIN reassigns; the previous assignee loses access', async () => {
+    it('ADMIN reassigns a task only to someone who can access the linked record', async () => {
       const task = await createTask(rep1);
-      events = [];
+      // rep2 does not own rep1's lead: the task would expose it.
       await api
         .patch(`/tasks/${task.id}`, { assigneeId: rep2.id }, admin)
+        .expect(400);
+      await api
+        .post('/tasks', taskBody({ assigneeId: rep2.id }), admin)
+        .expect(400);
+      // Moving the task to rep2's own deal makes the assignment valid.
+      events = [];
+      await api
+        .patch(
+          `/tasks/${task.id}`,
+          { assigneeId: rep2.id, dealId: rep2Deal },
+          admin,
+        )
         .expect(200);
       await api.get(`/tasks/${task.id}`, rep1).expect(404);
       await api.get(`/tasks/${task.id}`, rep2).expect(200);
@@ -327,6 +339,85 @@ describe('Tasks (e2e)', () => {
           previousAssigneeId: rep1.id,
         }),
       ]);
+      // An ADMIN may always hold a task.
+      await api
+        .patch(`/tasks/${task.id}`, { assigneeId: admin.id }, admin)
+        .expect(200);
+    });
+
+    it('lead reassignment moves open tasks to the new owner; completed tasks stay as hidden history', async () => {
+      const open = await createTask(rep1, { title: 'Open' });
+      const done = await createTask(rep1, {
+        title: 'Done',
+        status: 'COMPLETED',
+      });
+      const adminTask = await createTask(admin, { title: 'Admin own' });
+      events = [];
+
+      await api
+        .patch(`/leads/${rep1Lead}`, { assignedUserId: rep2.id }, admin)
+        .expect(200);
+
+      const moved = (await api.get(`/tasks/${open.id}`, rep2).expect(200))
+        .body as TaskBody;
+      expect(moved.assigneeId).toBe(rep2.id);
+      // rep1 can no longer see anything about the lead through tasks.
+      await api.get(`/tasks/${open.id}`, rep1).expect(404);
+      await api.get(`/tasks/${done.id}`, rep1).expect(404);
+      const rep1Tasks = (
+        await api.get(`/tasks?leadId=${rep1Lead}`, rep1).expect(200)
+      ).body as Page<TaskBody>;
+      expect(rep1Tasks.meta.total).toBe(0);
+      // The completed task keeps its assignee (history) and stays visible to ADMIN.
+      const history = (await api.get(`/tasks/${done.id}`, admin).expect(200))
+        .body as TaskBody;
+      expect(history.assigneeId).toBe(rep1.id);
+      expect(
+        (
+          (await api.get(`/tasks/${adminTask.id}`, admin).expect(200))
+            .body as TaskBody
+        ).assigneeId,
+      ).toBe(admin.id);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'task.assigned',
+          taskId: open.id,
+          assigneeId: rep2.id,
+          previousAssigneeId: rep1.id,
+        }),
+      );
+    });
+
+    it('deal owner change moves open deal tasks; unassigning a lead hides its tasks from the old rep', async () => {
+      const dealTask = await createTask(rep1, {
+        leadId: undefined,
+        dealId: rep1Deal,
+      });
+      await api
+        .patch(`/deals/${rep1Deal}`, { ownerId: rep2.id }, admin)
+        .expect(200);
+      expect(
+        (
+          (await api.get(`/tasks/${dealTask.id}`, rep2).expect(200))
+            .body as TaskBody
+        ).assigneeId,
+      ).toBe(rep2.id);
+      await api.get(`/tasks/${dealTask.id}`, rep1).expect(404);
+
+      const leadTask = await createTask(rep1);
+      await api
+        .patch(`/leads/${rep1Lead}`, { assignedUserId: null }, admin)
+        .expect(200);
+      await api.get(`/tasks/${leadTask.id}`, rep1).expect(404);
+      await api
+        .patch(`/tasks/${leadTask.id}`, { status: 'COMPLETED' }, rep1)
+        .expect(404);
+      expect(
+        (
+          (await api.get(`/tasks/${leadTask.id}`, admin).expect(200))
+            .body as TaskBody
+        ).assigneeId,
+      ).toBe(rep1.id);
     });
 
     it('only ADMIN deletes tasks', async () => {

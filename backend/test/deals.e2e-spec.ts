@@ -330,6 +330,49 @@ describe('Deals (e2e)', () => {
       );
     });
 
+    it('hides linked lead and deal details from reps who cannot access them', async () => {
+      const lead = await qualifiedLead(rep1);
+      const deal = (
+        await api
+          .post(
+            `/leads/${lead.id}/convert`,
+            { value: '10', expectedClosingDate: '2027-01-01' },
+            rep1,
+          )
+          .expect(201)
+      ).body as DealBody;
+      expect(deal.lead?.id).toBe(lead.id);
+
+      // The lead moves to rep2; the deal stays with rep1.
+      await api
+        .patch(`/leads/${lead.id}`, { assignedUserId: rep2.id }, admin)
+        .expect(200);
+      const rep1Deal = (await api.get(`/deals/${deal.id}`, rep1).expect(200))
+        .body as DealBody;
+      expect(rep1Deal).toMatchObject({ leadId: null, lead: null });
+      const rep2Lead = (await api.get(`/leads/${lead.id}`, rep2).expect(200))
+        .body as { status: string; convertedDealId: string | null };
+      expect(rep2Lead).toMatchObject({
+        status: 'CONVERTED',
+        convertedDealId: null,
+      });
+
+      // ADMIN still sees both links.
+      expect(
+        (
+          (await api.get(`/deals/${deal.id}`, admin).expect(200))
+            .body as DealBody
+        ).leadId,
+      ).toBe(lead.id);
+      expect(
+        (
+          (await api.get(`/leads/${lead.id}`, admin).expect(200)).body as {
+            convertedDealId: string;
+          }
+        ).convertedDealId,
+      ).toBe(deal.id);
+    });
+
     it('lists, filters, sorts and paginates within scope', async () => {
       await createDeal(rep1, {
         name: 'Small',

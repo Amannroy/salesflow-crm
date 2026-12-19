@@ -96,3 +96,31 @@ npm run dev
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | API base URL including `/api`; inlined at build time |
 
 Real `.env` files are git-ignored; only `*.env.example` files are committed.
+
+## Business rules
+
+**Access (record-level authorization).** An ADMIN sees and manages everything. A SALES_REP sees:
+
+| Record | Visible to a SALES_REP when… |
+| ------ | ---------------------------- |
+| Lead   | it is assigned to them |
+| Deal   | they own it |
+| Task   | it is assigned to them **and** they still own its linked lead or deal |
+
+Records outside this scope return `404`; asking a list for another user's records returns `403`. Only an ADMIN can assign or reassign records to other users, and only an ADMIN can delete.
+
+**Linked records.** A response never reveals a lead or deal the caller cannot access: a deal's source lead (`leadId`, `lead`) and a lead's `convertedDealId` are `null` for a SALES_REP who does not own that record.
+
+**Task assignment.**
+- A task is linked to exactly one lead or deal.
+- Its assignee is an ADMIN or the current owner of that lead or deal (the lead's assigned rep, or the deal's owner); anything else is rejected with `400`.
+- When a lead or deal is reassigned, its open tasks (`PENDING`, `IN_PROGRESS`) held by the previous owner move to the new owner in the same transaction.
+- Completed tasks keep their original assignee as history. They stay visible to ADMIN, and are hidden from that rep once the rep no longer owns the record.
+- Unassigning a lead moves no tasks; its tasks are then visible only to ADMIN until the lead is assigned again.
+
+**Lead lifecycle.** `NEW → CONTACTED/QUALIFIED/LOST`, `CONTACTED → QUALIFIED/LOST`, `QUALIFIED → CONTACTED/LOST`, `LOST → NEW/CONTACTED`. `CONVERTED` is set only by `POST /api/leads/{id}/convert` (QUALIFIED leads, at most once) and is final for manual changes.
+
+**Deletion.** Nothing that carries history is deleted:
+- A lead with a deal or tasks cannot be deleted (`409`).
+- A deal with stage history or tasks cannot be deleted (`409`).
+- Deleting a converted deal that has neither (an undone conversion) returns its lead to `QUALIFIED` in the same transaction, so the lead can be converted again.

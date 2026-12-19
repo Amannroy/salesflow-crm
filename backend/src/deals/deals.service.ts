@@ -18,6 +18,7 @@ import { CrmEvent, CrmEventsService } from '../events/crm-events';
 import { LeadStatus, Prisma } from '../generated/prisma/client';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { moveOpenTasks } from '../tasks/task-policy';
 import { DealResponse, dealSelect, toDealResponse } from './deal.select';
 import { ConvertLeadDto } from './dto/convert-lead.dto';
 import { CreateDealDto } from './dto/create-deal.dto';
@@ -60,7 +61,7 @@ export class DealsService {
       });
     });
     this.events.publish(ownerAssigned(deal.id, deal.ownerId, null, user.id));
-    return toDealResponse(deal);
+    return toDealResponse(deal, user);
   }
 
   /**
@@ -128,7 +129,7 @@ export class DealsService {
       throw error;
     }
     this.events.publish(ownerAssigned(deal.id, deal.ownerId, null, user.id));
-    return toDealResponse(deal);
+    return toDealResponse(deal, user);
   }
 
   async findAll(
@@ -166,7 +167,11 @@ export class DealsService {
       }),
       this.prisma.deal.count({ where }),
     ]);
-    return toPage(rows.map(toDealResponse), total, q);
+    return toPage(
+      rows.map((row) => toDealResponse(row, user)),
+      total,
+      q,
+    );
   }
 
   async findOne(user: AuthenticatedUser, id: string): Promise<DealResponse> {
@@ -175,7 +180,7 @@ export class DealsService {
       select: dealSelect,
     });
     if (!deal) throw notFound('Deal');
-    return toDealResponse(deal);
+    return toDealResponse(deal, user);
   }
 
   async update(
@@ -240,12 +245,21 @@ export class DealsService {
         });
       }
       if (ownerId !== current.ownerId) {
-        events.push(...ownerAssigned(id, ownerId, current.ownerId, user.id));
+        events.push(
+          ...ownerAssigned(id, ownerId, current.ownerId, user.id),
+          ...(await moveOpenTasks(
+            tx,
+            { dealId: id },
+            current.ownerId,
+            ownerId,
+            user.id,
+          )),
+        );
       }
       return { deal, events };
     });
     this.events.publish(events);
-    return toDealResponse(deal);
+    return toDealResponse(deal, user);
   }
 
   async stageHistory(user: AuthenticatedUser, id: string) {

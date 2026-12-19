@@ -11,6 +11,7 @@ import { rejectNullFields } from '../common/validation';
 import { CrmEvent, CrmEventsService } from '../events/crm-events';
 import { LeadStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { moveOpenTasks } from '../tasks/task-policy';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { ListLeadsQueryDto } from './dto/list-leads.query';
 import { UpdateLeadDto } from './dto/update-lead.dto';
@@ -51,7 +52,7 @@ export class LeadsService {
       return { lead, events: assignedEvent(lead.id, assignee, null, user.id) };
     });
     this.events.publish(events);
-    return toLeadResponse(lead);
+    return toLeadResponse(lead, user);
   }
 
   async findAll(
@@ -101,7 +102,11 @@ export class LeadsService {
       }),
       this.prisma.lead.count({ where }),
     ]);
-    return toPage(rows.map(toLeadResponse), total, q);
+    return toPage(
+      rows.map((row) => toLeadResponse(row, user)),
+      total,
+      q,
+    );
   }
 
   async findOne(user: AuthenticatedUser, id: string): Promise<LeadResponse> {
@@ -110,7 +115,7 @@ export class LeadsService {
       select: leadSelect,
     });
     if (!lead) throw notFound('Lead');
-    return toLeadResponse(lead);
+    return toLeadResponse(lead, user);
   }
 
   async update(
@@ -158,14 +163,23 @@ export class LeadsService {
         data: { ...data, assignedUserId: assignee },
         select: leadSelect,
       });
-      const events =
-        assignee !== current.assignedUserId
-          ? assignedEvent(id, assignee, current.assignedUserId, user.id)
-          : [];
+      const events: CrmEvent[] = [];
+      if (assignee !== current.assignedUserId) {
+        events.push(
+          ...assignedEvent(id, assignee, current.assignedUserId, user.id),
+          ...(await moveOpenTasks(
+            tx,
+            { leadId: id },
+            current.assignedUserId,
+            assignee,
+            user.id,
+          )),
+        );
+      }
       return { lead, events };
     });
     this.events.publish(events);
-    return toLeadResponse(lead);
+    return toLeadResponse(lead, user);
   }
 
   /** ADMIN only (enforced by the controller). Leads with a deal or tasks are kept. */
