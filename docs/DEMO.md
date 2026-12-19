@@ -4,7 +4,7 @@ This walks through the main requirements with two users side by side: authentica
 
 ## Before you start
 
-1. Start the stack as in the [README](../README.md#installation-and-running-windows-powershell), with `docker compose up -d`, the backend on :4000 and the frontend on :3000. Run `npm run db:seed` so the three demo accounts exist.
+1. Start the stack as in the [README](../README.md#setup), with `docker compose up -d`, the backend on :4000 and the frontend on :3000. Run `npm run db:seed` so the three demo accounts exist.
 2. Use two browser tabs or windows side by side. The session is stored per tab, so each can be signed in as a different user:
    - **Window A:** `admin@salesflow.demo`
    - **Window B:** `rep1@salesflow.demo`
