@@ -45,14 +45,14 @@ docker compose ps            # wait for "healthy"
 
 # 3. Backend (http://localhost:4000/api)
 cd backend
-npm install
+npm ci                       # exact versions from package-lock.json
 npm run prisma:deploy        # apply migrations
 npm run db:seed              # demo users (idempotent)
 npm run start:dev
 
 # 4. Frontend (http://localhost:3000), in a second terminal
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -66,7 +66,7 @@ Sign in with a demo account (`admin@salesflow.demo`, `rep1@salesflow.demo`, `rep
 | ------------------------------------ | ---------------------- |
 | http://localhost:3000                | Web application        |
 | http://localhost:4000/api/health     | API health check       |
-| http://localhost:4000/api/docs       | Swagger UI (off by default in production) |
+| http://localhost:4000/api/docs       | Swagger UI (off by default when `NODE_ENV=production`; set `SWAGGER_ENABLED=true` to serve it) |
 | http://localhost:4000/api/docs-json  | OpenAPI JSON           |
 
 ## Scripts
@@ -173,7 +173,8 @@ Events already shown are ignored. On every connect and reconnect the client refe
 
 - **Credentials:** demo passwords come from `E2E_ADMIN_PASSWORD` / `E2E_REP1_PASSWORD` / `E2E_REP2_PASSWORD`, or else from the `SEED_*` values in `backend/.env`. They are never printed.
 - **Test data:** everything the tests create is tagged (`@e2e-browser.test` emails, `[e2e-browser]` names). `npm run test:browser:cleanup` deletes only those rows, before and after each run (set `E2E_KEEP_DATA=true` to keep them).
-- **Not in CI:** these tests need a running stack, so they are not part of the CI workflow.
+- **Another stack or browser:** `E2E_BASE_URL` and `E2E_API_URL` point the tests at other ports (default `http://localhost:3000` and `http://localhost:4000/api`). `E2E_BROWSER_CHANNEL=""` uses Playwright's bundled Chromium (`npx playwright install chromium`) instead of Edge.
+- **In CI:** the `browser` job in `.github/workflows/ci.yml` runs the same suite in headless Chromium against production builds of the API and web app. It uses a throwaway PostgreSQL service, a JWT secret and demo passwords generated for each run, and uploads traces and server logs only when a test fails.
 
 Screenshots from the latest run are in [`docs/screenshots`](docs/screenshots).
 
