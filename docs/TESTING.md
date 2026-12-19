@@ -1,0 +1,147 @@
+# Testing
+
+Every number here comes from runs that were actually executed. Nothing is estimated.
+
+## Latest results
+
+Local runs on 2026-12-19 (Windows 11, Node 26.13, PostgreSQL 17 in Docker, Microsoft Edge for the browser tests), on `develop` at `7b93ce7`:
+
+| Suite | Suites | Tests | Result |
+| ----- | ------ | ----- | ------ |
+| Backend unit tests (`npm test`) | 20 | 104 | all passed |
+| Backend e2e tests (`npm run test:e2e`) | 9 | 105 | all passed |
+| Browser tests (`npm run test:browser`) | 1 | 16 | all passed. Phase 6 ran the suite 6 times on the dev stack and once on a fresh-clone production build, with no failures |
+| Backend lint, type-check, Prettier, production build | | | pass |
+| Frontend lint, type-check, production build (12 routes) | | | pass |
+| Prisma `validate`, `migrate status` | | | valid; database up to date |
+
+GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):
+
+| Run | Commit | Backend | Frontend | Browser |
+| --- | ------ | ------- | -------- | ------- |
+| [50463549827](https://github.com/Amannroy/salesflow-crm/actions/runs/50463549827) (PR #5) | `bcafd0f` | pass (104 unit, 105 e2e) | pass | pass (16/16, headless Chromium) |
+| [50463904712](https://github.com/Amannroy/salesflow-crm/actions/runs/50463904712) (push to `develop`) | `7b93ce7` | pass | pass | pass |
+
+The first CI run of the new browser job (run 50463309767) failed at the build step. The job set `NODE_ENV=development`, which `next build` rejects. The fix was to remove that setting; no tests changed.
+
+## Backend unit tests (Jest, `backend/src/**/*.spec.ts`)
+
+| Suite | Tests | What it checks |
+| ----- | ----: | -------------- |
+| `auth/access-token.verifier.spec.ts` | 5 | Token verification shared by REST and WebSocket |
+| `auth/auth.service.spec.ts` | 5 | Login, token claims, generic 401 |
+| `auth/dto/auth-dto.validation.spec.ts` | 11 | Registration and login input, email normalization, 72-byte limit |
+| `auth/guards/guards.spec.ts` | 5 | `@Public`, JWT guard, roles guard |
+| `auth/password.service.spec.ts` | 6 | bcrypt hashing, comparison against a dummy hash for unknown users |
+| `auth/strategies/jwt.strategy.spec.ts` | 3 | User reloaded from the database; deleted users rejected |
+| `common/access.spec.ts` | 4 | Assignee rules for reps and admins; row locks limited to known tables |
+| `common/validation.spec.ts` | 5 | Date, date-time and money patterns |
+| `config/env.validation.spec.ts` | 14 | Required settings, placeholder secrets, rate limits, `SWAGGER_ENABLED` |
+| `deals/dto/deal-dto.validation.spec.ts` | 7 | Money precision and range, dates |
+| `events/crm-events.spec.ts` | 2 | Subscribers receive events until they unsubscribe; failing listeners are isolated |
+| `health/health.controller.spec.ts` | 3 | Liveness and readiness |
+| `leads/lead-status.spec.ts` | 11 | Lead status transitions |
+| `notifications/notification-messages.spec.ts` | 3 | Recipients, no self-notification, message text |
+| `notifications/notifications.gateway.spec.ts` | 2 | Delivery only to the recipient's room, surviving emit failures; handshake rejected for an unverifiable token |
+| `notifications/notifications.service.spec.ts` | 4 | Same-transaction writes, delivery only after commit, listener failures isolated |
+| `prisma/pg-connection.spec.ts` | 2 | `?schema=` handling in the connection string |
+| `tasks/task-policy.spec.ts` | 6 | Assignee rule; open tasks move with the record's owner |
+| `tasks/task.select.spec.ts` | 1 | `isOverdue` is true only for past, unfinished tasks |
+| `users/users.service.spec.ts` | 5 | Registration always creates SALES_REP; duplicate emails |
+
+## Backend e2e tests (Jest + Supertest, `backend/test`)
+
+| Suite | Tests | What it checks |
+| ----- | ----: | -------------- |
+| `app.e2e-spec.ts` | 5 | Health, readiness against PostgreSQL, `/api` prefix, CORS for the configured origin, OpenAPI document |
+| `auth.e2e-spec.ts` | 28 | Registration, normalization, duplicate and concurrent registration, attempts to set a role, wrong credentials, missing, invalid, tampered and expired tokens, role changes and deleted users with an existing token |
+| `auth-throttle.e2e-spec.ts` | 3 | Login and registration rate limits (429) |
+| `leads.e2e-spec.ts` | 17 | CRUD, search, filters, sorting, pagination, duplicates (including concurrent), assignment rules, cross-rep denial, null and unknown fields |
+| `deals.e2e-spec.ts` | 14 | Direct deals, conversion including 6 concurrent requests (exactly one succeeds), stage history, rollback consistency, money precision, owner rules, deletion conflicts |
+| `tasks.e2e-spec.ts` | 15 | Exactly one linked record, link permissions, upcoming and overdue, task moves on reassignment and unassignment, impossible dates, deletion |
+| `dashboard.e2e-spec.ts` | 6 | Aggregation accuracy, empty results, admin vs rep scope |
+| `notifications.e2e-spec.ts` | 9 | Persisted with the change, no duplicates for unchanged values, ownership, mark-read and mark-all-read |
+| `notifications-realtime.e2e-spec.ts` | 8 | Real Socket.IO clients: authentication, invalid and expired tokens, delivery to the recipient only, multiple tabs, offline persistence and reconnect |
+
+**Isolation:** the e2e tests never touch the development database.
+- `test/setup/test-database.ts` uses `TEST_DATABASE_URL`, or `DATABASE_URL` with `_test` appended (`salesflow_crm` becomes `salesflow_crm_test`).
+- It refuses any database whose name doesn't end in `_test`, a test database equal to the development database, and non-local hosts (unless `TEST_DATABASE_ALLOW_REMOTE=true` is set for a disposable CI database).
+- `test/setup/global-setup.ts` creates the test database if needed and applies the migrations.
+- `test/utils/test-app.ts` refuses to reset any database not ending in `_test`.
+- Each test file gets a random JWT secret, and `NODE_ENV=test`.
+
+## Browser tests (Playwright, `frontend/e2e/crm-journey.spec.ts`)
+
+Sixteen serial journeys against the real running app, API and database. The admin and two sales reps each use a separate browser context.
+
+1. Sign-in validates input and rejects wrong credentials.
+2. Protected routes redirect to sign-in.
+3. Registration validates input and creates a sales rep account.
+4. Admin and sales rep 1 sign in as separate sessions.
+5. The admin creates a lead for rep 1, including validation and duplicate-email errors.
+6. Rep 1 is notified in real time and the dashboard updates without a reload.
+7. Rep 1 sees the assigned lead, qualifies it and converts it into a deal.
+8. Stage changes are recorded in the history and notify the owner in real time.
+9. Rep 1 creates linked tasks and updates their status. Completed tasks are never overdue.
+10. Dashboard metrics reflect the new records.
+11. The admin sees organization-wide data and clear deletion conflicts. This test also deletes a lead immediately after typing a search, which is the race fixed in Phase 6.
+12. Rep 2 cannot see or open rep 1's records, in the UI or through the API (404).
+13. Notifications persist across reloads, and missed ones are fetched after reconnecting.
+14. The layout works on a 390 px phone without horizontal scrolling.
+15. Sign-out ends the session and protects every page again.
+16. There are no browser console errors and no failed API requests (5xx) during the journey.
+
+**Test data:**
+- Everything the tests create is tagged: `@e2e-browser.test` emails and `[e2e-browser]` names.
+- Before and after each run, `npm run test:browser:cleanup` (`backend/prisma/cleanup-browser-e2e.ts`) deletes only those rows, in one transaction.
+- The cleanup refuses `NODE_ENV=production` and non-local databases.
+- Demo passwords come from `E2E_*_PASSWORD`, or else from `SEED_*_PASSWORD` in `backend/.env`. They are never printed.
+
+## Other verification (Phase 6)
+
+| Check | How | Result |
+| ----- | --- | ------ |
+| Migrations on an empty database | `prisma migrate deploy` into a temporary database, which was then dropped | 6 tables, 9 foreign keys, 6 CHECK constraints, 23 indexes, the same as development |
+| Schema drift | `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` | No difference |
+| Fresh install | New clone, `npm ci`, documented `.env` setup, separate database and ports | Migrations, seed (run twice, no duplicates), production builds, and 16/16 browser tests against the production builds |
+| Safe failure | Starting the API with the `.env.example` placeholder, without `JWT_SECRET`, or without `DATABASE_URL` | Refuses to start and names each problem without printing values. The seed refuses missing passwords and `NODE_ENV=production` |
+| Swagger in production | API started with `NODE_ENV=production` | `/api/docs` and `/api/docs-json` return 404 |
+| Intermittent test 11 | The deletion step repeated 20 times without the extra wait | 16 failures in 20 before the fix (a stale query reused after a delete); 20 of 20 after |
+| Secret scan | Every blob in Git history and every new commit, checked against the real local secret values and JWT-shaped strings | 0 findings |
+| Dependency audit | `npm audit` | Runtime dependencies: 0 findings in both apps. Backend development tools: 19 moderate or low |
+
+## Reproducing the results
+
+Start PostgreSQL first (`docker compose up -d`). Then:
+
+```powershell
+# Backend: unit, e2e (creates and migrates salesflow_crm_test on first run), lint, types, build
+cd backend
+npm ci
+npm test
+npm run test:e2e
+npm run lint
+npm run typecheck
+npx prettier --check src test
+npm run build
+
+# Frontend: lint, types, production build
+cd ..\frontend
+npm ci
+npm run lint
+npm run typecheck
+npm run build
+```
+
+Browser tests need the running stack and the seeded demo users:
+
+```powershell
+cd backend;  npm run prisma:deploy; npm run db:seed; npm run start:dev    # terminal 1
+cd frontend; npm run dev                                                 # terminal 2
+cd frontend; npm run test:browser                                        # terminal 3
+```
+
+- **Browser:** Microsoft Edge by default. Set `E2E_BROWSER_CHANNEL=chrome`, or `""` to use Playwright's bundled Chromium after `npx playwright install chromium`.
+- **Ports:** `E2E_BASE_URL` and `E2E_API_URL` point the tests at another frontend or API.
+- **Rate limit:** login is limited to 10 attempts per minute per IP by default, and one browser run signs in 5 times. Wait about a minute between back-to-back runs, or raise `AUTH_RATE_LIMIT` locally.
+- **Screenshots:** each run rewrites the screenshots in `docs/screenshots`. They differ only in the random test-data names.
