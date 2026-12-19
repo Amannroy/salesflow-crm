@@ -1,0 +1,236 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+# Read-only token: CI only needs to check out the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the older, now-outdated run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  backend:
+    name: Backend (lint, types, unit, e2e, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      # Disposable PostgreSQL 17 that exists only for this job.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: salesflow_ci
+          POSTGRES_PASSWORD: ci_only_not_a_secret
+          POSTGRES_DB: salesflow_crm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U salesflow_ci -d salesflow_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # CI-only credentials for the throwaway container above. They are not
+      # secrets and are unrelated to any local or production credentials.
+      # The e2e setup derives and creates "salesflow_crm_test" from this URL.
+      DATABASE_URL: postgresql://salesflow_ci:ci_only_not_a_secret@localhost:5432/salesflow_crm?schema=public
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Apply migrations to a fresh database
+        run: npx prisma migrate deploy
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: E2E tests (isolated PostgreSQL test database)
+        run: npm run test:e2e
+
+      - name: Production build
+        run: npm run build
+
+  frontend:
+    name: Frontend (lint, types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # layout.tsx uses Next.js's generated route types (LayoutProps), which do
+      # not exist in a fresh checkout until they are generated.
+      - name: Type-check
+        run: |
+          npx next typegen
+          npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+
+  browser:
+    name: Browser tests (Playwright, full stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      # Disposable PostgreSQL 17 that exists only for this job.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: salesflow_ci
+          POSTGRES_PASSWORD: ci_only_not_a_secret
+          POSTGRES_DB: salesflow_crm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U salesflow_ci -d salesflow_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # Same throwaway-container credentials as the backend job. NODE_ENV is
+      # left unset: `next build` rejects NODE_ENV=development, the API defaults
+      # to development, and the demo seed refuses only NODE_ENV=production.
+      DATABASE_URL: postgresql://salesflow_ci:ci_only_not_a_secret@localhost:5432/salesflow_crm?schema=public
+      PORT: '4000'
+      FRONTEND_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      NEXT_TELEMETRY_DISABLED: '1'
+      E2E_BROWSER_CHANNEL: '' # Playwright's bundled headless Chromium
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      # A new JWT secret and demo passwords for every run. They are masked in
+      # the log and only ever exist inside this job's throwaway environment.
+      - name: Generate disposable credentials
+        run: |
+          for name in JWT_SECRET ADMIN REP1 REP2; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            if [ "$name" = JWT_SECRET ]; then
+              echo "JWT_SECRET=$value" >> "$GITHUB_ENV"
+            else
+              echo "SEED_${name}_PASSWORD=$value" >> "$GITHUB_ENV"
+              echo "E2E_${name}_PASSWORD=$value" >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+
+      - name: Migrate and seed the database
+        working-directory: backend
+        run: |
+          npx prisma migrate deploy
+          npm run db:seed
+
+      - name: Build the API and the web app
+        run: |
+          npm run build --prefix backend
+          npm run build --prefix frontend
+
+      - name: Start the API and the web app
+        run: |
+          mkdir -p logs
+          (cd backend && nohup node dist/main > ../logs/api.log 2>&1 &)
+          (cd frontend && nohup npx next start --port 3000 > ../logs/web.log 2>&1 &)
+          for url in http://localhost:4000/api/health/ready http://localhost:3000/login; do
+            for attempt in $(seq 1 60); do
+              curl -fsS -o /dev/null "$url" && break
+              [ "$attempt" = 60 ] && { echo "Timed out waiting for $url"; exit 1; }
+              sleep 1
+            done
+            echo "ready: $url"
+          done
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # Test data is tagged and removed by the suite's global setup/teardown.
+      - name: Browser tests
+        working-directory: frontend
+        run: npm run test:browser
+
+      - name: Server logs
+        if: failure()
+        run: |
+          tail -n 100 logs/api.log logs/web.log 2>/dev/null || echo "No server logs (the servers were not started)."
+
+      # Traces and failure screenshots only. They can contain the disposable
+      # credentials above, which stop existing when this job ends.
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failures
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
