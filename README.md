@@ -1,24 +1,25 @@
 # SalesFlow CRM
 
-A CRM for managing leads, deals and the sales pipeline.
+A CRM for managing leads, deals, tasks and the sales pipeline, with role-based access and real-time notifications.
 
-**Status:** Phase 1 (foundation): project scaffolding, API health check, Swagger, local PostgreSQL and a temporary landing page. The database schema, authentication and business features come in later phases.
+**Status:** feature-complete for the assignment: authentication and roles, leads, deals (with stage history and lead conversion), tasks, dashboard, persistent and real-time notifications, and the full web frontend.
 
 ## Stack
 
-| Layer    | Technology                                                          |
-| -------- | ------------------------------------------------------------------- |
-| Backend  | NestJS 12 (TypeScript, CommonJS), @nestjs/config, @nestjs/swagger, class-validator, Jest |
-| Frontend | Next.js 16 (App Router, `src/` dir), React 19, Tailwind CSS 4, ESLint |
-| Database | PostgreSQL 17 (Docker Compose). Prisma ORM is added in Phase 2      |
-| Planned  | JWT auth, Socket.IO                                                 |
+| Layer    | Technology |
+| -------- | ---------- |
+| Backend  | NestJS 12 (TypeScript), Prisma 7 + PostgreSQL, JWT (Passport), Socket.IO 4.8, Swagger, Jest + Supertest |
+| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, TanStack Query 5, socket.io-client 4.8, Lucide icons, Sonner toasts |
+| Database | PostgreSQL 17 (Docker Compose) |
+| Testing  | Jest unit and e2e tests (backend, isolated test database); Playwright browser tests against the real stack |
 
 ## Repository layout
 
 ```
 salesflow-crm/
-├── backend/             NestJS API (port 4000, prefix /api)
-├── frontend/            Next.js app (port 3000)
+├── backend/             NestJS API (port 4000, prefix /api) + Prisma schema and migrations
+├── frontend/            Next.js app (port 3000) + Playwright browser tests (frontend/e2e)
+├── docs/screenshots/    Screenshots captured by the browser tests
 ├── docker-compose.yml   Local PostgreSQL
 ├── .env.example         Docker Compose credentials (local only)
 └── README.md
@@ -29,10 +30,11 @@ salesflow-crm/
 - Node.js 22.12+ (developed on Node 26.13, npm 11.20)
 - Docker Desktop (for PostgreSQL)
 
-## Getting started (Windows PowerShell)
+## Running the application (Windows PowerShell)
 
 ```powershell
-# 1. Environment files (local development values only)
+# 1. Environment files (local development values only), then fill in the
+#    placeholders in backend\.env (JWT_SECRET, SEED_*_PASSWORD)
 Copy-Item .env.example .env
 Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env.local
@@ -44,6 +46,8 @@ docker compose ps            # wait for "healthy"
 # 3. Backend (http://localhost:4000/api)
 cd backend
 npm install
+npm run prisma:deploy        # apply migrations
+npm run db:seed              # demo users (idempotent)
 npm run start:dev
 
 # 4. Frontend (http://localhost:3000), in a second terminal
@@ -52,13 +56,15 @@ npm install
 npm run dev
 ```
 
+Sign in with a demo account (`admin@salesflow.demo`, `rep1@salesflow.demo`, `rep2@salesflow.demo`) using the password you set in `backend\.env`, or create a new sales rep account on the registration page.
+
 > **Port 5432 already in use?** Set `POSTGRES_PORT` in `.env` to another port (e.g. `5434`) and update `DATABASE_URL` in `backend/.env` to match.
 
 ## Useful URLs
 
 | URL                                  | Description            |
 | ------------------------------------ | ---------------------- |
-| http://localhost:3000                | Frontend               |
+| http://localhost:3000                | Web application        |
 | http://localhost:4000/api/health     | API health check       |
 | http://localhost:4000/api/docs       | Swagger UI             |
 | http://localhost:4000/api/docs-json  | OpenAPI JSON           |
@@ -67,35 +73,108 @@ npm run dev
 
 **Backend** (`backend/`)
 
-| Command              | Purpose                          |
-| -------------------- | -------------------------------- |
-| `npm run start:dev`  | Start in watch mode              |
-| `npm run build`      | Compile to `dist/`               |
-| `npm run start:prod` | Run the compiled build           |
-| `npm run lint`       | ESLint                           |
-| `npm test`           | Unit tests (Jest)                |
-| `npm run test:e2e`   | End-to-end tests (Jest + Supertest) |
+| Command                        | Purpose |
+| ------------------------------ | ------- |
+| `npm run start:dev`            | Start in watch mode |
+| `npm run build`                | Generate Prisma Client and compile to `dist/` |
+| `npm run start:prod`           | Run the compiled build |
+| `npm run lint` / `typecheck`   | ESLint / TypeScript |
+| `npm test`                     | Unit tests |
+| `npm run test:e2e`             | API e2e tests against an isolated `*_test` database |
+| `npm run prisma:deploy`        | Apply migrations |
+| `npm run db:seed`              | Create the demo users (local databases only) |
+| `npm run test:browser:cleanup` | Delete data tagged by the browser tests (local databases only) |
 
 **Frontend** (`frontend/`)
 
-| Command         | Purpose                     |
-| --------------- | --------------------------- |
-| `npm run dev`   | Start the dev server        |
-| `npm run build` | Production build            |
-| `npm start`     | Serve the production build  |
-| `npm run lint`  | ESLint                      |
+| Command                | Purpose |
+| ---------------------- | ------- |
+| `npm run dev`          | Start the dev server |
+| `npm run build`        | Production build |
+| `npm start`            | Serve the production build |
+| `npm run lint`         | ESLint |
+| `npm run typecheck`    | Generate Next.js route types, then TypeScript |
+| `npm run test:browser` | Playwright browser tests (needs the running stack, see below) |
 
 ## Environment variables
 
-| File                  | Variable              | Description                                      |
-| --------------------- | --------------------- | ------------------------------------------------ |
+| File                  | Variable              | Description |
+| --------------------- | --------------------- | ----------- |
 | `.env`                | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Docker Compose database settings |
-| `backend/.env`        | `PORT`                | API port (default 4000)                          |
-| `backend/.env`        | `FRONTEND_ORIGIN`     | Allowed CORS origin(s), comma-separated          |
-| `backend/.env`        | `DATABASE_URL`        | PostgreSQL connection string (Phase 2)           |
+| `backend/.env`        | `PORT`                | API port (default 4000) |
+| `backend/.env`        | `FRONTEND_ORIGIN`     | Allowed CORS and Socket.IO origin(s), comma-separated |
+| `backend/.env`        | `DATABASE_URL`        | PostgreSQL connection string |
+| `backend/.env`        | `JWT_SECRET`          | HS256 signing secret (at least 32 characters) |
+| `backend/.env`        | `AUTH_RATE_LIMIT`, `AUTH_RATE_TTL_SECONDS` | Login/register rate limit per IP |
+| `backend/.env`        | `SEED_ADMIN_PASSWORD`, `SEED_REP1_PASSWORD`, `SEED_REP2_PASSWORD` | Demo account passwords for `db:seed` |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | API base URL including `/api`; inlined at build time |
+| `frontend/.env.local` | `NEXT_PUBLIC_CURRENCY`, `NEXT_PUBLIC_LOCALE` | Display currency and locale (default `INR`, `en-IN`) |
 
 Real `.env` files are git-ignored; only `*.env.example` files are committed.
+
+## Frontend
+
+### Structure
+
+```
+frontend/src/
+├── app/                   Routes. (auth): /login, /register. (app): protected pages
+│   └── (app)/layout.tsx   AuthGate → real-time notifications → app shell
+├── components/ui/         Reusable UI: button, fields, dialog, data table, pagination, badges, states
+├── components/layout/     App shell (collapsible sidebar, mobile drawer, top bar), auth gate, bell
+├── features/              One folder per area: auth, dashboard, leads, deals, tasks, notifications
+└── lib/                   Typed API client, session store, auth hooks, query keys, formatting
+```
+
+- **API access:** `lib/api.ts` has one typed function per endpoint; `lib/types.ts` mirrors the backend DTOs. `lib/api-client.ts` turns every failure into an `ApiError` with the server's messages, which forms and pages display (duplicate emails, forbidden changes, deletion conflicts, rate limits).
+- **Server state:** TanStack Query. Any CRM change refreshes leads, deals, tasks and the dashboard together, so screens never show stale data.
+- **Roles in the UI:** admin-only controls (assignment, owner changes, deletion, assignee filters) are hidden from sales reps. The API enforces every rule itself; the UI only avoids offering actions that would be refused.
+- **Accessibility:** native `<dialog>` modals (focus trap, Escape), labelled form controls with linked error messages, keyboard-usable menus, and badges that never rely on colour alone. Tables become stacked cards on phones, so no page scrolls sideways.
+
+### Authentication and session handling
+
+The API issues a one-hour bearer token and has no refresh tokens or cookies. The frontend:
+
+- keeps the token in **sessionStorage** (`lib/session.ts`). It survives a refresh, so the session is restored and re-checked with `GET /auth/me`, but it is scoped to one tab and removed when the tab closes;
+- never puts the token in a URL, the page or a log. Socket.IO receives it in the handshake `auth` payload;
+- ends the session on sign-out, on any 401 response, on the server's `session_expired` event, and by a timer at the token's expiry, then redirects to `/login` with a message;
+- clears all cached data on sign-in and sign-out, so nothing from one user survives into another user's session.
+
+Trade-off: scripts running on the page could read sessionStorage. The app loads no third-party scripts and relies on React's escaping. An httpOnly cookie would need backend changes (cookie auth plus CSRF protection).
+
+### Real-time notifications
+
+`features/notifications/realtime.tsx` opens one Socket.IO connection per signed-in tab and closes it on sign-out or unmount. A new `notification` event:
+
+1. shows a toast with a link to the record;
+2. updates the bell's unread count and the notification lists;
+3. refreshes the CRM data.
+
+Events already shown are ignored. On every connect and reconnect the client refetches notifications over REST, which is how anything missed while offline appears. The top bar shows the connection state (Live / Reconnecting).
+
+### Money, dates and time zones
+
+- **Money:** amounts stay exact decimal strings end to end. Inputs are validated against the API's rule (up to 12 digits and 2 decimals) and sent as strings. Display uses `Intl.NumberFormat` on the string, so values are never rounded through a float. One organisation-wide currency is configured with `NEXT_PUBLIC_CURRENCY` (default Indian rupee).
+- **Deal closing dates:** calendar dates without a time zone, shown exactly as stored.
+- **Task due dates:** entered and shown in the user's local time, and sent to the API as UTC ISO timestamps. The API computes `isOverdue`, and completed tasks are never overdue.
+
+### Browser tests
+
+`frontend/e2e/crm-journey.spec.ts` runs 16 Playwright tests in Microsoft Edge against the real running frontend, API and database, using separate browser contexts for the admin and two sales reps.
+
+- **What it covers:** sign-in errors, registration, real-time assignment and stage-change notifications without reloading, lead qualification and conversion, stage history, linked tasks with upcoming and overdue views, dashboard updates, access denial for another rep (in the UI and the API), deletion conflicts, notification persistence and reconnect sync, sign-out, mobile layout, and console errors.
+- **Running it:** start the application, then:
+
+  ```powershell
+  cd frontend
+  npm run test:browser
+  ```
+
+- **Credentials:** demo passwords come from `E2E_ADMIN_PASSWORD` / `E2E_REP1_PASSWORD` / `E2E_REP2_PASSWORD`, or else from the `SEED_*` values in `backend/.env`. They are never printed.
+- **Test data:** everything the tests create is tagged (`@e2e-browser.test` emails, `[e2e-browser]` names). `npm run test:browser:cleanup` deletes only those rows, before and after each run (set `E2E_KEEP_DATA=true` to keep them).
+- **Not in CI:** these tests need a running stack, so they are not part of the CI workflow.
+
+Screenshots from the latest run are in [`docs/screenshots`](docs/screenshots).
 
 ## Business rules
 
