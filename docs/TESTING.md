@@ -96,6 +96,9 @@ Sixteen serial journeys against the real running app, API and database. The admi
 - Before and after each run, `npm run test:browser:cleanup` (`backend/prisma/cleanup-browser-e2e.ts`) deletes only those rows, in one transaction.
 - The cleanup refuses `NODE_ENV=production` and non-local databases.
 - Demo passwords come from `E2E_*_PASSWORD`, or else from `SEED_*_PASSWORD` in `backend/.env`. They are never printed.
+- Set `E2E_KEEP_DATA=true` to keep the test data after a run.
+
+**In CI:** the `browser` job in `.github/workflows/ci.yml` runs the same suite in headless Chromium against production builds of the API and web app. It uses a throwaway PostgreSQL service, and a JWT secret and demo passwords generated for each run. When a test fails, it uploads the Playwright traces and screenshots as an artifact and prints the last 100 lines of the server logs in the job log.
 
 ## Other verification (Phase 6)
 

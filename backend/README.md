@@ -1,6 +1,6 @@
 # SalesFlow CRM API (backend)
 
-The NestJS API for SalesFlow CRM. See the main [README](../README.md) for setup, configuration, the API reference and business rules. Also see [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) and [docs/TESTING.md](../docs/TESTING.md).
+The NestJS API for SalesFlow CRM. See the main [README](../README.md) for setup, [docs/API.md](../docs/API.md) for the API reference and business rules, [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) for configuration, and [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) and [docs/TESTING.md](../docs/TESTING.md).
 
 Common commands, run in this folder:
 

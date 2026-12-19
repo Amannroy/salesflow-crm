@@ -1,6 +1,6 @@
 # SalesFlow CRM architecture
 
-Four diagrams, each checked against the source files named under it.
+Four diagrams, each checked against the source files named under it, followed by notes on how the frontend is built.
 
 ## 1. System architecture
 
@@ -189,3 +189,49 @@ sequenceDiagram
 - **Sources:** `notifications/notifications.service.ts`, `notifications/notifications.gateway.ts`, `notifications/notification-messages.ts` and `common/access.ts` (`lockRow`).
 - **Atomic writes:** if the transaction rolls back, no notification exists and nothing is emitted.
 - **Delivery failures:** a failure to deliver over the socket is logged, and it can't undo the committed change.
+
+## 5. Frontend design
+
+### Folder structure
+
+```
+frontend/src/
+├── app/                   Routes. (auth): /login, /register. (app): protected pages
+│   └── (app)/layout.tsx   AuthGate → real-time notifications → app shell
+├── components/ui/         Reusable UI: button, fields, dialog, data table, pagination, badges, states
+├── components/layout/     App shell (collapsible sidebar, mobile drawer, top bar), auth gate, bell
+├── features/              One folder per area: auth, dashboard, leads, deals, tasks, notifications
+└── lib/                   Typed API client, session store, auth hooks, query keys, formatting
+```
+
+- **API access:** `lib/api.ts` has one typed function per endpoint; `lib/types.ts` mirrors the backend DTOs. `lib/api-client.ts` turns every failure into an `ApiError` with the server's messages, which forms and pages display (duplicate emails, forbidden changes, deletion conflicts, rate limits).
+- **Server state:** TanStack Query. Any CRM change refreshes leads, deals, tasks and the dashboard together, so screens never show stale data.
+- **Roles in the UI:** admin-only controls (assignment, owner changes, deletion, assignee filters) are hidden from sales reps. The API enforces every rule itself; the UI only avoids offering actions that would be refused.
+- **Accessibility:** native `<dialog>` modals (focus trap, Escape), labelled form controls with linked error messages, keyboard-usable menus, and badges that never rely on colour alone. Tables become stacked cards on phones, so no page scrolls sideways.
+
+### Authentication and session handling
+
+The API issues a one-hour bearer token and has no refresh tokens or cookies. The frontend:
+
+- keeps the token in **sessionStorage** (`lib/session.ts`). It survives a refresh, so the session is restored and re-checked with `GET /auth/me`, but it is scoped to one tab and removed when the tab closes;
+- never puts the token in a URL, the page or a log. Socket.IO receives it in the handshake `auth` payload;
+- ends the session on sign-out, on any 401 response, on the server's `session_expired` event, and by a timer at the token's expiry, then redirects to `/login` with a message;
+- clears all cached data on sign-in and sign-out, so nothing from one user survives into another user's session.
+
+Trade-off: scripts running on the page could read sessionStorage. The app loads no third-party scripts and relies on React's escaping. An httpOnly cookie would need backend changes (cookie auth plus CSRF protection).
+
+### Real-time notifications
+
+`features/notifications/realtime.tsx` opens one Socket.IO connection per signed-in tab and closes it on sign-out or unmount. A new `notification` event:
+
+1. shows a toast with a link to the record;
+2. updates the bell's unread count and the notification lists;
+3. refreshes the CRM data.
+
+Events already shown are ignored. On every connect and reconnect the client refetches notifications over REST, which is how anything missed while offline appears. The top bar shows the connection state (Live / Reconnecting).
+
+### Money, dates and time zones
+
+- **Money:** amounts stay exact decimal strings end to end. Inputs are validated against the API's rule (up to 12 digits and 2 decimals) and sent as strings. Display uses `Intl.NumberFormat` on the string, so values are never rounded through a float. One organisation-wide currency is configured with `NEXT_PUBLIC_CURRENCY` (default Indian rupee).
+- **Deal closing dates:** calendar dates without a time zone, shown exactly as stored.
+- **Task due dates:** entered and shown in the user's local time, and sent to the API as UTC ISO timestamps. The API computes `isOverdue`, and completed tasks are never overdue.
