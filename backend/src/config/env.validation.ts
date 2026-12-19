@@ -6,6 +6,8 @@ export interface EnvironmentVariables {
   JWT_SECRET: string;
   AUTH_RATE_LIMIT: number;
   AUTH_RATE_TTL_SECONDS: number;
+  /** Serve Swagger UI and the OpenAPI document. Default: off in production. */
+  SWAGGER_ENABLED: boolean;
 }
 
 function readPositiveInt(
@@ -101,6 +103,17 @@ export function validateEnv(
     errors,
   );
 
+  // API docs reveal the full API surface, so production hides them unless
+  // explicitly enabled.
+  const swaggerRaw = readString(
+    config,
+    'SWAGGER_ENABLED',
+    nodeEnv === 'production' ? 'false' : 'true',
+  ).toLowerCase();
+  if (!['true', 'false'].includes(swaggerRaw)) {
+    errors.push('SWAGGER_ENABLED must be "true" or "false"');
+  }
+
   // Never echo the secret itself in error messages.
   const jwtSecret = readString(config, 'JWT_SECRET', '');
   if (!jwtSecret) {
@@ -130,5 +143,6 @@ export function validateEnv(
     JWT_SECRET: jwtSecret,
     AUTH_RATE_LIMIT: authRateLimit,
     AUTH_RATE_TTL_SECONDS: authRateTtlSeconds,
+    SWAGGER_ENABLED: swaggerRaw === 'true',
   };
 }

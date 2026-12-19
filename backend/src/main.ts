@@ -7,15 +7,21 @@ import { configureApp, SWAGGER_PATH, setupSwagger } from './app.setup';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  const config = app.get(ConfigService);
   configureApp(app);
-  setupSwagger(app);
+  const swaggerEnabled = config.getOrThrow<boolean>('SWAGGER_ENABLED');
+  if (swaggerEnabled) setupSwagger(app);
   app.enableShutdownHooks();
 
-  const port = app.get(ConfigService).getOrThrow<number>('PORT');
+  const port = config.getOrThrow<number>('PORT');
   await app.listen(port);
 
   const logger = new Logger('Bootstrap');
   logger.log(`API listening on http://localhost:${port}/api`);
-  logger.log(`Swagger docs at http://localhost:${port}/${SWAGGER_PATH}`);
+  logger.log(
+    swaggerEnabled
+      ? `Swagger docs at http://localhost:${port}/${SWAGGER_PATH}`
+      : 'Swagger docs disabled (SWAGGER_ENABLED=false)',
+  );
 }
 void bootstrap();
