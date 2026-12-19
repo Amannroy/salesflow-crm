@@ -2,9 +2,35 @@ export interface EnvironmentVariables {
   NODE_ENV: 'development' | 'production' | 'test';
   PORT: number;
   FRONTEND_ORIGIN: string;
+  DATABASE_URL: string;
+  JWT_SECRET: string;
+  AUTH_RATE_LIMIT: number;
+  AUTH_RATE_TTL_SECONDS: number;
+}
+
+function readPositiveInt(
+  config: Record<string, unknown>,
+  key: string,
+  fallback: number,
+  errors: string[],
+): number {
+  const value = Number(readString(config, key, String(fallback)));
+  if (!Number.isInteger(value) || value < 1 || value > 1_000_000) {
+    errors.push(`${key} must be an integer between 1 and 1000000`);
+  }
+  return value;
 }
 
 const NODE_ENVS = ['development', 'production', 'test'] as const;
+
+/** HS256 keys should carry at least 256 bits; 32 characters is the floor. */
+export const JWT_SECRET_MIN_LENGTH = 32;
+const PLACEHOLDER_PREFIXES = [
+  'replace_with',
+  'change_me',
+  'changeme',
+  'secret',
+];
 
 function readString(
   config: Record<string, unknown>,
@@ -49,6 +75,46 @@ export function validateEnv(
     }
   }
 
+  // Required: no sensible default. The value is never echoed because it
+  // contains the database password.
+  const databaseUrl = readString(config, 'DATABASE_URL', '');
+  if (!databaseUrl) {
+    errors.push('DATABASE_URL is required');
+  } else {
+    let protocol = '';
+    try {
+      protocol = new URL(databaseUrl).protocol;
+    } catch {
+      errors.push('DATABASE_URL is not a valid URL');
+    }
+    if (protocol && !['postgresql:', 'postgres:'].includes(protocol)) {
+      errors.push('DATABASE_URL must use the postgresql:// scheme');
+    }
+  }
+
+  // Rate limit for login/register, per client IP.
+  const authRateLimit = readPositiveInt(config, 'AUTH_RATE_LIMIT', 10, errors);
+  const authRateTtlSeconds = readPositiveInt(
+    config,
+    'AUTH_RATE_TTL_SECONDS',
+    60,
+    errors,
+  );
+
+  // Never echo the secret itself in error messages.
+  const jwtSecret = readString(config, 'JWT_SECRET', '');
+  if (!jwtSecret) {
+    errors.push('JWT_SECRET is required');
+  } else if (
+    PLACEHOLDER_PREFIXES.some((p) => jwtSecret.toLowerCase().startsWith(p))
+  ) {
+    errors.push('JWT_SECRET is still a placeholder; generate a random value');
+  } else if (jwtSecret.length < JWT_SECRET_MIN_LENGTH) {
+    errors.push(
+      `JWT_SECRET must be at least ${JWT_SECRET_MIN_LENGTH} characters long`,
+    );
+  }
+
   if (errors.length > 0) {
     throw new Error(
       `Invalid environment configuration:\n- ${errors.join('\n- ')}`,
@@ -60,5 +126,9 @@ export function validateEnv(
     NODE_ENV: nodeEnv as EnvironmentVariables['NODE_ENV'],
     PORT: port,
     FRONTEND_ORIGIN: frontendOrigin,
+    DATABASE_URL: databaseUrl,
+    JWT_SECRET: jwtSecret,
+    AUTH_RATE_LIMIT: authRateLimit,
+    AUTH_RATE_TTL_SECONDS: authRateTtlSeconds,
   };
 }

@@ -34,6 +34,14 @@ describe('App (e2e)', () => {
     });
   });
 
+  it('GET /api/health/ready queries PostgreSQL through Prisma', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/health/ready')
+      .expect(200);
+
+    expect(res.body).toMatchObject({ status: 'ok', database: 'up' });
+  });
+
   it('serves routes only under the /api prefix', () => {
     return request(app.getHttpServer()).get('/health').expect(404);
   });

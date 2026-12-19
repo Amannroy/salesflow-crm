@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+# Read-only token: CI only needs to check out the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the older, now-outdated run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  backend:
+    name: Backend (lint, types, unit, e2e, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      # Disposable PostgreSQL 17 that exists only for this job.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: salesflow_ci
+          POSTGRES_PASSWORD: ci_only_not_a_secret
+          POSTGRES_DB: salesflow_crm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U salesflow_ci -d salesflow_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # CI-only credentials for the throwaway container above. They are not
+      # secrets and are unrelated to any local or production credentials.
+      # The e2e setup derives and creates "salesflow_crm_test" from this URL.
+      DATABASE_URL: postgresql://salesflow_ci:ci_only_not_a_secret@localhost:5432/salesflow_crm?schema=public
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Apply migrations to a fresh database
+        run: npx prisma migrate deploy
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: E2E tests (isolated PostgreSQL test database)
+        run: npm run test:e2e
+
+      - name: Production build
+        run: npm run build
+
+  frontend:
+    name: Frontend (lint, types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # layout.tsx uses Next.js's generated route types (LayoutProps), which do
+      # not exist in a fresh checkout until they are generated.
+      - name: Type-check
+        run: |
+          npx next typegen
+          npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build

@@ -40,6 +40,12 @@ export function setupSwagger(app: INestApplication): void {
       .setTitle('SalesFlow CRM API')
       .setDescription('REST API for SalesFlow CRM')
       .setVersion('0.1.0')
+      .addBearerAuth({
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'Access token from POST /api/auth/login',
+      })
       .build(),
   );
 
