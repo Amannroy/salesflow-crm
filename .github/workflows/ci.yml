@@ -144,9 +144,10 @@ jobs:
           --health-retries 12
 
     env:
-      # Same throwaway-container credentials as the backend job.
+      # Same throwaway-container credentials as the backend job. NODE_ENV is
+      # left unset: `next build` rejects NODE_ENV=development, the API defaults
+      # to development, and the demo seed refuses only NODE_ENV=production.
       DATABASE_URL: postgresql://salesflow_ci:ci_only_not_a_secret@localhost:5432/salesflow_crm?schema=public
-      NODE_ENV: development # the demo seed refuses NODE_ENV=production
       PORT: '4000'
       FRONTEND_ORIGIN: http://localhost:3000
       NEXT_PUBLIC_API_URL: http://localhost:4000/api
@@ -220,7 +221,8 @@ jobs:
 
       - name: Server logs
         if: failure()
-        run: tail -n 100 logs/api.log logs/web.log
+        run: |
+          tail -n 100 logs/api.log logs/web.log 2>/dev/null || echo "No server logs (the servers were not started)."
 
       # Traces and failure screenshots only. They can contain the disposable
       # credentials above, which stop existing when this job ends.
