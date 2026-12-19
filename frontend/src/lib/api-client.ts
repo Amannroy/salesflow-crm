@@ -67,8 +67,11 @@ export async function request<T>(
   const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    // A rejected token ends the session everywhere in the app at once.
-    if (response.status === 401 && token) sessionStore.end("expired");
+    // A rejected token ends the session everywhere in the app at once, unless
+    // it is a late reply for a token that has already been replaced.
+    if (response.status === 401 && token && token === sessionStore.getToken()) {
+      sessionStore.end("expired");
+    }
     throw new ApiError(response.status, toMessages(payload, response.status));
   }
   return payload as T;

@@ -74,16 +74,25 @@ export function RealtimeNotifications({ children }: { children: ReactNode }) {
       sessionStore.end("expired");
     });
 
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     socket.on("connect_error", (error) => {
       setStatus("offline");
-      if (error.message === "Unauthorized") {
-        // The server refused the token. Ask the REST API: a 401 there ends the
-        // session; otherwise keep retrying (e.g. the API was restarting).
-        void api.auth.me().catch(() => undefined);
+      // Network errors retry on their own (socket.active stays true). A refusal
+      // by the server's auth middleware does not, so check the token over REST:
+      // a 401 there ends the session; if the token is still valid (e.g. the
+      // database was briefly down), try again shortly.
+      if (!socket.active && error.message === "Unauthorized") {
+        api.auth.me().then(
+          () => {
+            retryTimer = setTimeout(() => socket.connect(), 3_000);
+          },
+          () => undefined,
+        );
       }
     });
 
     return () => {
+      clearTimeout(retryTimer);
       socket.removeAllListeners();
       socket.disconnect();
     };

@@ -197,7 +197,7 @@ describe('Notifications (e2e)', () => {
         'LEAD_ASSIGNED',
       ]);
       expect(data.find((n) => n.type === 'DEAL_STAGE_CHANGED')).toMatchObject({
-        message: 'Deal "Acme renewal" moved from PROSPECTING to PROPOSAL.',
+        message: 'Deal "Acme renewal" moved from Prospecting to Proposal.',
         metadata: {
           dealId,
           previousStage: 'PROSPECTING',

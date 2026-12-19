@@ -76,6 +76,31 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('SWAGGER_ENABLED', () => {
+    it('is on by default outside production and off in production', () => {
+      expect(validateEnv({ ...REQUIRED }).SWAGGER_ENABLED).toBe(true);
+      expect(
+        validateEnv({ ...REQUIRED, NODE_ENV: 'production' }).SWAGGER_ENABLED,
+      ).toBe(false);
+    });
+
+    it('can be set explicitly and rejects other values', () => {
+      expect(
+        validateEnv({
+          ...REQUIRED,
+          NODE_ENV: 'production',
+          SWAGGER_ENABLED: 'true',
+        }).SWAGGER_ENABLED,
+      ).toBe(true);
+      expect(
+        validateEnv({ ...REQUIRED, SWAGGER_ENABLED: 'false' }).SWAGGER_ENABLED,
+      ).toBe(false);
+      expect(() =>
+        validateEnv({ ...REQUIRED, SWAGGER_ENABLED: 'yes' }),
+      ).toThrow(/SWAGGER_ENABLED/);
+    });
+  });
+
   describe('JWT_SECRET', () => {
     it('is required', () => {
       expect(() => validateEnv({ DATABASE_URL })).toThrow(

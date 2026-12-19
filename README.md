@@ -45,14 +45,14 @@ docker compose ps            # wait for "healthy"
 
 # 3. Backend (http://localhost:4000/api)
 cd backend
-npm install
+npm ci                       # exact versions from package-lock.json
 npm run prisma:deploy        # apply migrations
 npm run db:seed              # demo users (idempotent)
 npm run start:dev
 
 # 4. Frontend (http://localhost:3000), in a second terminal
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -66,7 +66,7 @@ Sign in with a demo account (`admin@salesflow.demo`, `rep1@salesflow.demo`, `rep
 | ------------------------------------ | ---------------------- |
 | http://localhost:3000                | Web application        |
 | http://localhost:4000/api/health     | API health check       |
-| http://localhost:4000/api/docs       | Swagger UI             |
+| http://localhost:4000/api/docs       | Swagger UI (off by default when `NODE_ENV=production`; set `SWAGGER_ENABLED=true` to serve it) |
 | http://localhost:4000/api/docs-json  | OpenAPI JSON           |
 
 ## Scripts
@@ -106,6 +106,7 @@ Sign in with a demo account (`admin@salesflow.demo`, `rep1@salesflow.demo`, `rep
 | `backend/.env`        | `DATABASE_URL`        | PostgreSQL connection string |
 | `backend/.env`        | `JWT_SECRET`          | HS256 signing secret (at least 32 characters) |
 | `backend/.env`        | `AUTH_RATE_LIMIT`, `AUTH_RATE_TTL_SECONDS` | Login/register rate limit per IP |
+| `backend/.env`        | `SWAGGER_ENABLED`     | Serve `/api/docs`; defaults to `true`, or `false` when `NODE_ENV=production` |
 | `backend/.env`        | `SEED_ADMIN_PASSWORD`, `SEED_REP1_PASSWORD`, `SEED_REP2_PASSWORD` | Demo account passwords for `db:seed` |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | API base URL including `/api`; inlined at build time |
 | `frontend/.env.local` | `NEXT_PUBLIC_CURRENCY`, `NEXT_PUBLIC_LOCALE` | Display currency and locale (default `INR`, `en-IN`) |
@@ -172,7 +173,8 @@ Events already shown are ignored. On every connect and reconnect the client refe
 
 - **Credentials:** demo passwords come from `E2E_ADMIN_PASSWORD` / `E2E_REP1_PASSWORD` / `E2E_REP2_PASSWORD`, or else from the `SEED_*` values in `backend/.env`. They are never printed.
 - **Test data:** everything the tests create is tagged (`@e2e-browser.test` emails, `[e2e-browser]` names). `npm run test:browser:cleanup` deletes only those rows, before and after each run (set `E2E_KEEP_DATA=true` to keep them).
-- **Not in CI:** these tests need a running stack, so they are not part of the CI workflow.
+- **Another stack or browser:** `E2E_BASE_URL` and `E2E_API_URL` point the tests at other ports (default `http://localhost:3000` and `http://localhost:4000/api`). `E2E_BROWSER_CHANNEL=""` uses Playwright's bundled Chromium (`npx playwright install chromium`) instead of Edge.
+- **In CI:** the `browser` job in `.github/workflows/ci.yml` runs the same suite in headless Chromium against production builds of the API and web app. It uses a throwaway PostgreSQL service, a JWT secret and demo passwords generated for each run, and uploads traces and server logs only when a test fails.
 
 Screenshots from the latest run are in [`docs/screenshots`](docs/screenshots).
 
@@ -193,9 +195,9 @@ Records outside this scope return `404`; asking a list for another user's record
 **Task assignment.**
 - A task is linked to exactly one lead or deal.
 - Its assignee is an ADMIN or the current owner of that lead or deal (the lead's assigned rep, or the deal's owner); anything else is rejected with `400`.
-- When a lead or deal is reassigned, its open tasks (`PENDING`, `IN_PROGRESS`) held by the previous owner move to the new owner in the same transaction.
+- When a lead or deal changes owner, its open tasks (`PENDING`, `IN_PROGRESS`) held by a SALES_REP move to the new owner in the same transaction, and each new assignee is notified. Tasks held by an ADMIN stay where they are.
 - Completed tasks keep their original assignee as history. They stay visible to ADMIN, and are hidden from that rep once the rep no longer owns the record.
-- Unassigning a lead moves no tasks; its tasks are then visible only to ADMIN until the lead is assigned again.
+- Unassigning a lead (ADMIN only) moves its open rep-held tasks to that ADMIN, so no open task is ever left with a rep who can no longer see the record.
 
 **Lead lifecycle.** `NEW → CONTACTED/QUALIFIED/LOST`, `CONTACTED → QUALIFIED/LOST`, `QUALIFIED → CONTACTED/LOST`, `LOST → NEW/CONTACTED`. `CONVERTED` is set only by `POST /api/leads/{id}/convert` (QUALIFIED leads, at most once) and is final for manual changes.
 

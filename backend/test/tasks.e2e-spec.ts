@@ -174,6 +174,12 @@ describe('Tasks (e2e)', () => {
         { title: '' },
         { leadId: 'nope' },
         { isOverdue: true },
+        { dueDate: '2027-02-30T10:00:00Z' }, // no such day
+        { dueDate: '2027-13-01T10:00:00Z' }, // no such month
+        { dueDate: '2027-01-15T25:00:00Z' }, // no such hour
+        { priority: null },
+        { status: null },
+        { assigneeId: null },
       ]) {
         await api.post('/tasks', taskBody(bad), rep1).expect(400);
       }
@@ -412,12 +418,48 @@ describe('Tasks (e2e)', () => {
       await api
         .patch(`/tasks/${leadTask.id}`, { status: 'COMPLETED' }, rep1)
         .expect(404);
+      // The open task moves to the admin who unassigned the lead, so it is
+      // never left with a rep who lost access to the record.
       expect(
         (
           (await api.get(`/tasks/${leadTask.id}`, admin).expect(200))
             .body as TaskBody
         ).assigneeId,
-      ).toBe(rep1.id);
+      ).toBe(admin.id);
+
+      // Assigning the lead to another rep hands the open task to them.
+      await api
+        .patch(`/leads/${rep1Lead}`, { assignedUserId: rep2.id }, admin)
+        .expect(200);
+      expect(
+        (
+          (await api.get(`/tasks/${leadTask.id}`, admin).expect(200))
+            .body as TaskBody
+        ).assigneeId,
+      ).toBe(admin.id); // tasks held by an ADMIN stay put
+    });
+
+    it('owner changes leave no open task with a rep who cannot see it', async () => {
+      // Rep1 holds an open task; the lead goes unassigned and then to rep2.
+      const task = await createTask(rep1);
+      await api
+        .patch(`/leads/${rep1Lead}`, { assignedUserId: null }, admin)
+        .expect(200);
+      await api
+        .patch(`/tasks/${task.id}`, { assigneeId: rep1.id }, admin)
+        .expect(400); // rep1 no longer owns the lead
+      await api
+        .patch(`/leads/${rep1Lead}`, { assignedUserId: rep2.id }, admin)
+        .expect(200);
+      await api.get(`/tasks/${task.id}`, rep1).expect(404);
+      const open = (
+        await api
+          .get(`/tasks?leadId=${rep1Lead}&status=PENDING`, admin)
+          .expect(200)
+      ).body as { data: TaskBody[] };
+      for (const t of open.data) {
+        expect([admin.id, rep2.id]).toContain(t.assigneeId);
+      }
     });
 
     it('only ADMIN deletes tasks', async () => {

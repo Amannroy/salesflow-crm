@@ -40,21 +40,24 @@ describe('task policy', () => {
   });
 
   describe('moveOpenTasks', () => {
-    it('does nothing without a real change of owner', async () => {
-      for (const [from, to] of [
-        [null, 'b'],
-        ['a', null],
-        ['a', 'a'],
-      ] as const) {
-        await expect(
-          moveOpenTasks(asTx, { leadId: 'l' }, from, to, 'x'),
-        ).resolves.toEqual([]);
-      }
+    const repTasks = (target: string) => ({
+      status: { not: TaskStatus.COMPLETED },
+      assigneeId: { not: target },
+      assignee: { role: UserRole.SALES_REP },
+    });
+
+    it('does nothing when the owner does not change', async () => {
+      await expect(
+        moveOpenTasks(asTx, { leadId: 'l' }, 'a', 'a', 'x'),
+      ).resolves.toEqual([]);
       expect(tx.task.findMany).not.toHaveBeenCalled();
     });
 
-    it("moves only the previous owner's open tasks and reports each one", async () => {
-      tx.task.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+    it('moves open rep-held tasks to the new owner and reports each one', async () => {
+      tx.task.findMany.mockResolvedValue([
+        { id: 't1', assigneeId: 'a' },
+        { id: 't2', assigneeId: 'c' },
+      ]);
       const events = await moveOpenTasks(
         asTx,
         { dealId: 'd' },
@@ -62,24 +65,56 @@ describe('task policy', () => {
         'b',
         'admin',
       );
-      const where = {
-        dealId: 'd',
-        assigneeId: 'a',
-        status: { not: TaskStatus.COMPLETED },
-      };
+      expect(tx.task.findMany).toHaveBeenCalledWith({
+        where: { dealId: 'd', ...repTasks('b') },
+        select: { id: true, assigneeId: true },
+      });
       expect(tx.task.updateMany).toHaveBeenCalledWith({
-        where,
+        where: { id: { in: ['t1', 't2'] } },
         data: { assigneeId: 'b' },
       });
-      expect(events).toEqual(
-        ['t1', 't2'].map((taskId) => ({
+      expect(events).toEqual([
+        {
           type: 'task.assigned',
-          taskId,
+          taskId: 't1',
           assigneeId: 'b',
           previousAssigneeId: 'a',
           actorId: 'admin',
-        })),
+        },
+        {
+          type: 'task.assigned',
+          taskId: 't2',
+          assigneeId: 'b',
+          previousAssigneeId: 'c',
+          actorId: 'admin',
+        },
+      ]);
+    });
+
+    it('hands open rep tasks to the acting admin when a lead is unassigned', async () => {
+      tx.task.findMany.mockResolvedValue([{ id: 't1', assigneeId: 'a' }]);
+      const events = await moveOpenTasks(
+        asTx,
+        { leadId: 'l' },
+        'a',
+        null,
+        'admin',
       );
+      expect(tx.task.findMany).toHaveBeenCalledWith({
+        where: { leadId: 'l', ...repTasks('admin') },
+        select: { id: true, assigneeId: true },
+      });
+      expect(events).toEqual([
+        expect.objectContaining({ taskId: 't1', assigneeId: 'admin' }),
+      ]);
+    });
+
+    it('writes nothing when no open rep task needs to move', async () => {
+      tx.task.findMany.mockResolvedValue([]);
+      await expect(
+        moveOpenTasks(asTx, { leadId: 'l' }, null, 'b', 'admin'),
+      ).resolves.toEqual([]);
+      expect(tx.task.updateMany).not.toHaveBeenCalled();
     });
   });
 });

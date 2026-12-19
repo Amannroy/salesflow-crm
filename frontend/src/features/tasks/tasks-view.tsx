@@ -17,7 +17,7 @@ import { api, type TaskListQuery } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
 import { isAdmin, useCurrentUser } from "@/lib/auth";
 import { formatDateTime, humanize } from "@/lib/format";
-import { useAssignableUsers, useDebounced } from "@/lib/hooks";
+import { useAssignableUsers, useDebounced, useClampedPage } from "@/lib/hooks";
 import { invalidateCrm, queryKeys } from "@/lib/query-keys";
 import {
   TASK_PRIORITIES,
@@ -85,6 +85,7 @@ export function TasksView() {
     queryFn: () => api.tasks.list(query),
     placeholderData: keepPreviousData,
   });
+  useClampedPage(page, setPage, tasks.data?.meta.totalPages);
 
   const updateStatus = useMutation({
     mutationFn: ({ task, status }: { task: Task; status: TaskStatus }) => api.tasks.update(task.id, { status }),
@@ -189,13 +190,12 @@ export function TasksView() {
         }
       />
 
-      <div role="tablist" aria-label="Task views" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+      <div role="group" aria-label="Task views" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
         {VIEWS.map((option) => (
           <button
             key={option.value}
-            role="tab"
             type="button"
-            aria-selected={view === option.value}
+            aria-pressed={view === option.value}
             onClick={() => resetPage(setView)(option.value)}
             className={`rounded-md px-3 py-1.5 text-sm font-medium ${
               view === option.value ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:text-slate-900"

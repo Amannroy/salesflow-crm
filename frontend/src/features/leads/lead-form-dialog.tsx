@@ -164,6 +164,10 @@ function LeadForm({ lead, onDone }: { lead: Lead | null; onDone: () => void }) {
             {(props) => (
               <Select {...props} value={form.assignedUserId} onChange={set("assignedUserId")}>
                 <option value="">Unassigned</option>
+                {lead?.assignedUser &&
+                  !assignable.some((person) => person.id === lead.assignedUserId) && (
+                    <option value={lead.assignedUser.id}>{lead.assignedUser.name}</option>
+                  )}
                 {assignable.map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.name}

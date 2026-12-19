@@ -6,11 +6,10 @@ import {
   IsString,
   IsUUID,
   Length,
-  Matches,
   MaxLength,
 } from 'class-validator';
 import { trimString } from '../../auth/dto/transforms';
-import { DATE_TIME_WITH_ZONE } from '../../common/validation';
+import { IsDateTimeWithZone, IsOptionalNotNull } from '../../common/validation';
 import { TaskPriority, TaskStatus } from '../../generated/prisma/client';
 
 export class CreateTaskDto {
@@ -32,19 +31,16 @@ export class CreateTaskDto {
     description: 'ISO 8601 date-time with a time zone (Z or ±hh:mm)',
   })
   @IsString()
-  @Matches(DATE_TIME_WITH_ZONE, {
-    message:
-      'dueDate must be an ISO 8601 date-time with a time zone, e.g. 2027-01-15T10:00:00Z',
-  })
+  @IsDateTimeWithZone()
   dueDate: string;
 
   @ApiPropertyOptional({ enum: TaskPriority, default: 'MEDIUM' })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEnum(TaskPriority)
   priority?: TaskPriority;
 
   @ApiPropertyOptional({ enum: TaskStatus, default: 'PENDING' })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEnum(TaskStatus)
   status?: TaskStatus;
 
@@ -53,7 +49,7 @@ export class CreateTaskDto {
     description:
       'ADMIN: a sales rep or yourself (default yourself). SALES_REP: omit or your own id.',
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsUUID()
   assigneeId?: string;
 
@@ -61,7 +57,7 @@ export class CreateTaskDto {
     format: 'uuid',
     description: 'Exactly one of leadId or dealId',
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsUUID()
   leadId?: string;
 
@@ -69,7 +65,7 @@ export class CreateTaskDto {
     format: 'uuid',
     description: 'Exactly one of leadId or dealId',
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsUUID()
   dealId?: string;
 }

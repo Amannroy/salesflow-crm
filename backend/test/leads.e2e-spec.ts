@@ -130,6 +130,7 @@ describe('Leads (e2e)', () => {
         { phone: 'call me' },
         { status: 'CONVERTED' },
         { status: 'WHATEVER' },
+        { status: null },
         { assignedUserId: 'not-a-uuid' },
         { createdAt: '2020-01-01T00:00:00Z' },
       ]) {

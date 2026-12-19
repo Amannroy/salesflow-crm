@@ -11,10 +11,12 @@ import { TaskStatus, UserRole } from '../generated/prisma/client';
  * 2. A SALES_REP sees a task only while it is assigned to them AND they still
  *    own the linked record, so a task never reveals a lead or deal they
  *    cannot access.
- * 3. When a lead or deal is reassigned, its open tasks (PENDING /
- *    IN_PROGRESS) held by the previous owner move to the new owner in the
- *    same transaction. Completed tasks keep their assignee as history; they
- *    stay visible to ADMIN. Nothing is deleted.
+ * 3. When a lead or deal changes owner, its open tasks (PENDING /
+ *    IN_PROGRESS) held by a SALES_REP move to the new owner in the same
+ *    transaction. When a lead is unassigned (ADMIN only), they move to that
+ *    ADMIN, so no open task is left with a rep who lost access. Tasks held
+ *    by an ADMIN stay put. Completed tasks keep their assignee as history;
+ *    they stay visible to ADMIN. Nothing is deleted.
  */
 
 export type TaskLink =
@@ -47,7 +49,7 @@ export async function assertAssigneeCanAccessLink(
   }
 }
 
-/** Rule 3: moves open tasks with their parent record. Returns the events to publish. */
+/** Rule 3: moves open rep-held tasks with their parent record. Returns the events to publish. */
 export async function moveOpenTasks(
   tx: Tx,
   parent: { leadId: string } | { dealId: string },
@@ -55,20 +57,29 @@ export async function moveOpenTasks(
   toUserId: string | null,
   actorId: string,
 ): Promise<CrmEvent[]> {
-  if (!fromUserId || !toUserId || fromUserId === toUserId) return [];
+  if (fromUserId === toUserId) return [];
+  // Unassigning a lead hands its open rep tasks to the acting ADMIN.
+  const target = toUserId ?? actorId;
   const where = {
     ...parent,
-    assigneeId: fromUserId,
     status: { not: TaskStatus.COMPLETED },
+    assigneeId: { not: target },
+    assignee: { role: UserRole.SALES_REP },
   };
-  const tasks = await tx.task.findMany({ where, select: { id: true } });
+  const tasks = await tx.task.findMany({
+    where,
+    select: { id: true, assigneeId: true },
+  });
   if (tasks.length === 0) return [];
-  await tx.task.updateMany({ where, data: { assigneeId: toUserId } });
-  return tasks.map(({ id }) => ({
+  await tx.task.updateMany({
+    where: { id: { in: tasks.map((task) => task.id) } },
+    data: { assigneeId: target },
+  });
+  return tasks.map((task) => ({
     type: 'task.assigned' as const,
-    taskId: id,
-    assigneeId: toUserId,
-    previousAssigneeId: fromUserId,
+    taskId: task.id,
+    assigneeId: target,
+    previousAssigneeId: task.assigneeId,
     actorId,
   }));
 }

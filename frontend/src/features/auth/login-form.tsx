@@ -43,6 +43,10 @@ export function LoginForm() {
     setError(null);
     try {
       await login(email.trim(), password);
+      // Next keeps this page alive (hidden) after navigating away, so reset
+      // it: no stuck spinner and no password left in the DOM.
+      setPassword("");
+      setPending(false);
       router.replace(next);
     } catch (caught) {
       setError(
