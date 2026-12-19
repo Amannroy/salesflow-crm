@@ -13,3 +13,14 @@ export class HealthResponseDto {
   @ApiProperty({ example: 12.34, description: 'Process uptime in seconds' })
   uptime: number;
 }
+
+export class ReadinessResponseDto {
+  @ApiProperty({ example: 'ok' })
+  status: 'ok';
+
+  @ApiProperty({ example: 'up' })
+  database: 'up';
+
+  @ApiProperty({ example: '2026-12-18T10:00:00.000Z' })
+  timestamp: string;
+}
