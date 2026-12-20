@@ -12,6 +12,7 @@ import {
   JWT_ISSUER,
 } from './auth.constants';
 import { AuthController } from './auth.controller';
+import { clientIpTracker } from './client-ip';
 import { AccessTokenVerifier } from './access-token.verifier';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -35,6 +36,9 @@ import { JwtStrategy } from './strategies/jwt.strategy';
           },
         ],
         errorMessage: 'Too many attempts. Please try again later.',
+        getTracker: clientIpTracker(
+          config.getOrThrow<string>('CLIENT_IP_HEADER'),
+        ),
       }),
     }),
     JwtModule.registerAsync({
