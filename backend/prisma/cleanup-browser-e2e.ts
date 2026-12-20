@@ -10,7 +10,8 @@
  * Only rows carrying those markers (plus deals, tasks, stage history and
  * notifications attached to them) are deleted, in one transaction. Nothing
  * else in the database is touched. It refuses production and remote hosts,
- * like the demo seed.
+ * like the demo seed, unless CLEANUP_ALLOW_REMOTE=true (used when running
+ * the browser tests against a deployed copy).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { existsSync } from 'node:fs';
@@ -27,13 +28,19 @@ function assertSafeTarget(databaseUrl: string): void {
     throw new Error('Refusing to clean up test data when NODE_ENV=production.');
   }
   const host = new URL(databaseUrl).hostname;
-  if (!LOCAL_HOSTS.has(host)) {
-    throw new Error(`Refusing to clean up a non-local database ("${host}").`);
+  if (!LOCAL_HOSTS.has(host) && process.env.CLEANUP_ALLOW_REMOTE !== 'true') {
+    throw new Error(
+      `Refusing to clean up a non-local database ("${host}"). ` +
+        'Set CLEANUP_ALLOW_REMOTE=true to remove only browser-test data there.',
+    );
   }
 }
 
 /** Notifications whose metadata points at one of the given records. */
-function metadataRefs(key: string, ids: string[]): Prisma.NotificationWhereInput[] {
+function metadataRefs(
+  key: string,
+  ids: string[],
+): Prisma.NotificationWhereInput[] {
   return ids.map((id) => ({ metadata: { path: [key], equals: id } }));
 }
 
