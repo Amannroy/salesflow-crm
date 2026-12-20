@@ -4,13 +4,13 @@ Every number here comes from runs that were actually executed. Nothing is estima
 
 ## Latest results
 
-Local runs on 2026-12-19 (Windows 11, Node 26.13, PostgreSQL 17 in Docker, Microsoft Edge for the browser tests), on `develop` at `7b93ce7`:
+Local runs on 2026-12-20 (Windows 11, Node 26.13, PostgreSQL 17 in Docker, Microsoft Edge for the browser tests), on the `deploy/cloud` branch:
 
 | Suite | Suites | Tests | Result |
 | ----- | ------ | ----- | ------ |
-| Backend unit tests (`npm test`) | 20 | 104 | all passed |
-| Backend e2e tests (`npm run test:e2e`) | 9 | 105 | all passed |
-| Browser tests (`npm run test:browser`) | 1 | 16 | all passed. Phase 6 ran the suite 6 times on the dev stack and once on a fresh-clone production build, with no failures |
+| Backend unit tests (`npm test`) | 21 | 110 | all passed |
+| Backend e2e tests (`npm run test:e2e`) | 9 | 107 | all passed |
+| Browser tests (`npm run test:browser`) | 1 | 16 | all passed, on the local dev stack (with the local demo data present) and against the live deployment. Earlier runs: 6 on the dev stack and 1 on a fresh-clone production build, with no failures |
 | Backend lint, type-check, Prettier, production build | | | pass |
 | Frontend lint, type-check, production build (12 routes) | | | pass |
 | Prisma `validate`, `migrate status` | | | valid; database up to date |
@@ -22,6 +22,8 @@ GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):
 | [50463549827](https://github.com/Amannroy/salesflow-crm/actions/runs/50463549827) (PR #5) | `bcafd0f` | pass (104 unit, 105 e2e) | pass | pass (16/16, headless Chromium) |
 | [50463904712](https://github.com/Amannroy/salesflow-crm/actions/runs/50463904712) (push to `develop`) | `7b93ce7` | pass | pass | pass |
 
+The CI runs above are for v1.0.1. Every pull request since runs the same three jobs.
+
 The first CI run of the new browser job (run 50463309767) failed at the build step. The job set `NODE_ENV=development`, which `next build` rejects. The fix was to remove that setting; no tests changed.
 
 ## Backend unit tests (Jest, `backend/src/**/*.spec.ts`)
@@ -30,13 +32,14 @@ The first CI run of the new browser job (run 50463309767) failed at the build st
 | ----- | ----: | -------------- |
 | `auth/access-token.verifier.spec.ts` | 5 | Token verification shared by REST and WebSocket |
 | `auth/auth.service.spec.ts` | 5 | Login, token claims, generic 401 |
+| `auth/client-ip.spec.ts` | 4 | Rate-limit key: the configured client-IP header, never `X-Forwarded-For`; socket address otherwise |
 | `auth/dto/auth-dto.validation.spec.ts` | 11 | Registration and login input, email normalization, 72-byte limit |
 | `auth/guards/guards.spec.ts` | 5 | `@Public`, JWT guard, roles guard |
 | `auth/password.service.spec.ts` | 6 | bcrypt hashing, comparison against a dummy hash for unknown users |
 | `auth/strategies/jwt.strategy.spec.ts` | 3 | User reloaded from the database; deleted users rejected |
 | `common/access.spec.ts` | 4 | Assignee rules for reps and admins; row locks limited to known tables |
 | `common/validation.spec.ts` | 5 | Date, date-time and money patterns |
-| `config/env.validation.spec.ts` | 14 | Required settings, placeholder secrets, rate limits, `SWAGGER_ENABLED` |
+| `config/env.validation.spec.ts` | 16 | Required settings, placeholder secrets, rate limits, `CLIENT_IP_HEADER`, `SWAGGER_ENABLED` |
 | `deals/dto/deal-dto.validation.spec.ts` | 7 | Money precision and range, dates |
 | `events/crm-events.spec.ts` | 2 | Subscribers receive events until they unsubscribe; failing listeners are isolated |
 | `health/health.controller.spec.ts` | 3 | Liveness and readiness |
@@ -55,7 +58,7 @@ The first CI run of the new browser job (run 50463309767) failed at the build st
 | ----- | ----: | -------------- |
 | `app.e2e-spec.ts` | 5 | Health, readiness against PostgreSQL, `/api` prefix, CORS for the configured origin, OpenAPI document |
 | `auth.e2e-spec.ts` | 28 | Registration, normalization, duplicate and concurrent registration, attempts to set a role, wrong credentials, missing, invalid, tampered and expired tokens, role changes and deleted users with an existing token |
-| `auth-throttle.e2e-spec.ts` | 3 | Login and registration rate limits (429) |
+| `auth-throttle.e2e-spec.ts` | 5 | Login and registration rate limits (429); with `CLIENT_IP_HEADER`, fake `X-Forwarded-For` values are ignored and each client IP has its own limit |
 | `leads.e2e-spec.ts` | 17 | CRUD, search, filters, sorting, pagination, duplicates (including concurrent), assignment rules, cross-rep denial, null and unknown fields |
 | `deals.e2e-spec.ts` | 14 | Direct deals, conversion including 6 concurrent requests (exactly one succeeds), stage history, rollback consistency, money precision, owner rules, deletion conflicts |
 | `tasks.e2e-spec.ts` | 15 | Exactly one linked record, link permissions, upcoming and overdue, task moves on reassignment and unassignment, impossible dates, deletion |
@@ -93,12 +96,39 @@ Sixteen serial journeys against the real running app, API and database. The admi
 
 **Test data:**
 - Everything the tests create is tagged: `@e2e-browser.test` emails and `[e2e-browser]` names.
+- The dashboard checks compare rep 1's figures with those read at the start of the run, so the suite also passes on a database that already has data.
 - Before and after each run, `npm run test:browser:cleanup` (`backend/prisma/cleanup-browser-e2e.ts`) deletes only those rows, in one transaction.
 - The cleanup refuses `NODE_ENV=production` and non-local databases.
 - Demo passwords come from `E2E_*_PASSWORD`, or else from `SEED_*_PASSWORD` in `backend/.env`. They are never printed.
 - Set `E2E_KEEP_DATA=true` to keep the test data after a run.
 
 **In CI:** the `browser` job in `.github/workflows/ci.yml` runs the same suite in headless Chromium against production builds of the API and web app. It uses a throwaway PostgreSQL service, and a JWT secret and demo passwords generated for each run. When a test fails, it uploads the Playwright traces and screenshots as an artifact and prints the last 100 lines of the server logs in the job log.
+
+## Cloud deployment verification (2026-12-20)
+
+Run against the live deployment: web app on Vercel, API on Render, database on the Neon `live` branch.
+
+| Check | Result |
+| ----- | ------ |
+| `/api/health`, `/api/health/ready` | 200; the database is up |
+| HTTPS | Plain HTTP is redirected (301) |
+| Swagger | `/api/docs` and `/api/docs-json` are served (`SWAGGER_ENABLED=true`) |
+| Sign-in | All three demo accounts sign in with the cloud passwords, which differ from the local ones. Tokens last 1 hour, and no password hash is returned. Missing or tampered tokens get 401 |
+| Permissions | Only the admin lists sales reps (rep: 403). The admin sees all 8 demo leads and each rep sees their own 3. A rep gets 404 for another rep's lead (read or update) and 403 for deletion; unknown fields get 400 |
+| CORS | The Vercel address is allowed; other origins are refused |
+| Socket.IO over `wss://` | A valid token from the allowed origin connects. A missing token, an invalid token or another origin is refused. One early connection attempt failed; the next 6 succeeded |
+| Browser tests | **16 of 16 passed** against the live site (Edge, 1.3 minutes) |
+| Rate limit | Blocked from the 11th attempt, including with fake `X-Forwarded-For` or `True-Client-IP` headers. A second network wasn't affected. Details in [DEPLOYMENT.md](DEPLOYMENT.md#rate-limiting-behind-render) |
+| Demo data | Unchanged after the run: a fingerprint of all non-test users, leads, deals, tasks and stage history matched before and after. The cleanup removed exactly what the run created, and the 4 demo notifications the run marked as read were set back to unread |
+| Database | Migrations applied; 6 CHECK constraints, 9 foreign keys, 7 primary keys and 23 indexes, the same as local. Unencrypted connections are refused |
+
+To run the browser tests against a deployment, set these variables:
+- `E2E_BASE_URL` and `E2E_API_URL`: the deployed addresses.
+- `E2E_ADMIN_PASSWORD`, `E2E_REP1_PASSWORD`, `E2E_REP2_PASSWORD`: the deployment's demo passwords.
+- `DATABASE_URL`: the deployed database, used only by the cleanup.
+- `CLEANUP_ALLOW_REMOTE=true`.
+
+The cleanup still deletes only tagged test rows. Test 13 marks rep 1's notifications as read; on shared demo data, set them back to unread afterwards. Restore `docs/screenshots` with `git checkout -- docs/screenshots` after the run.
 
 ## Other verification (Phase 6)
 
