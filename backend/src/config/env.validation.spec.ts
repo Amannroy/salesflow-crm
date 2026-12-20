@@ -76,19 +76,20 @@ describe('validateEnv', () => {
     });
   });
 
-  describe('TRUST_PROXY', () => {
-    it('defaults to 0 (no proxy trusted)', () => {
-      expect(validateEnv({ ...REQUIRED }).TRUST_PROXY).toBe(0);
+  describe('CLIENT_IP_HEADER', () => {
+    it('is empty by default and lowercased when set', () => {
+      expect(validateEnv({ ...REQUIRED }).CLIENT_IP_HEADER).toBe('');
+      expect(
+        validateEnv({ ...REQUIRED, CLIENT_IP_HEADER: 'True-Client-IP' })
+          .CLIENT_IP_HEADER,
+      ).toBe('true-client-ip');
     });
 
-    it('accepts a hop count and rejects anything else', () => {
-      expect(validateEnv({ ...REQUIRED, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(
-        2,
-      );
-      for (const bad of ['true', '-1', '1.5', '11']) {
-        expect(() => validateEnv({ ...REQUIRED, TRUST_PROXY: bad })).toThrow(
-          /TRUST_PROXY/,
-        );
+    it('rejects values that are not header names', () => {
+      for (const bad of ['true client ip', 'x:y', 'a'.repeat(65)]) {
+        expect(() =>
+          validateEnv({ ...REQUIRED, CLIENT_IP_HEADER: bad }),
+        ).toThrow(/CLIENT_IP_HEADER/);
       }
     });
   });

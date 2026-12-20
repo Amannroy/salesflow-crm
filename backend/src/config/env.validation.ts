@@ -9,10 +9,10 @@ export interface EnvironmentVariables {
   /** Serve Swagger UI and the OpenAPI document. Default: off in production. */
   SWAGGER_ENABLED: boolean;
   /**
-   * Number of reverse proxies in front of the API whose X-Forwarded-For
-   * entries are trusted (Express "trust proxy" hop count). 0 = none.
+   * Request header that the hosting edge overwrites with the real client
+   * IP (e.g. `true-client-ip` on Render). Empty = use the socket address.
    */
-  TRUST_PROXY: number;
+  CLIENT_IP_HEADER: string;
 }
 
 function readPositiveInt(
@@ -119,11 +119,15 @@ export function validateEnv(
     errors.push('SWAGGER_ENABLED must be "true" or "false"');
   }
 
-  // Hop count, not `true`: trusting every hop would let a client pick its
-  // own IP by sending X-Forwarded-For and so dodge the rate limit.
-  const trustProxy = Number(readString(config, 'TRUST_PROXY', '0'));
-  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
-    errors.push('TRUST_PROXY must be an integer between 0 and 10');
+  // Only set this to a header the hosting edge always overwrites; a header
+  // the client controls would let it pick its own rate-limit bucket.
+  const clientIpHeader = readString(
+    config,
+    'CLIENT_IP_HEADER',
+    '',
+  ).toLowerCase();
+  if (clientIpHeader && !/^[a-z0-9-]{1,64}$/.test(clientIpHeader)) {
+    errors.push('CLIENT_IP_HEADER must be an HTTP header name');
   }
 
   // Never echo the secret itself in error messages.
@@ -156,6 +160,6 @@ export function validateEnv(
     AUTH_RATE_LIMIT: authRateLimit,
     AUTH_RATE_TTL_SECONDS: authRateTtlSeconds,
     SWAGGER_ENABLED: swaggerRaw === 'true',
-    TRUST_PROXY: trustProxy,
+    CLIENT_IP_HEADER: clientIpHeader,
   };
 }
