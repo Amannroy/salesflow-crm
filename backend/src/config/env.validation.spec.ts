@@ -76,6 +76,24 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('CLIENT_IP_HEADER', () => {
+    it('is empty by default and lowercased when set', () => {
+      expect(validateEnv({ ...REQUIRED }).CLIENT_IP_HEADER).toBe('');
+      expect(
+        validateEnv({ ...REQUIRED, CLIENT_IP_HEADER: 'True-Client-IP' })
+          .CLIENT_IP_HEADER,
+      ).toBe('true-client-ip');
+    });
+
+    it('rejects values that are not header names', () => {
+      for (const bad of ['true client ip', 'x:y', 'a'.repeat(65)]) {
+        expect(() =>
+          validateEnv({ ...REQUIRED, CLIENT_IP_HEADER: bad }),
+        ).toThrow(/CLIENT_IP_HEADER/);
+      }
+    });
+  });
+
   describe('SWAGGER_ENABLED', () => {
     it('is on by default outside production and off in production', () => {
       expect(validateEnv({ ...REQUIRED }).SWAGGER_ENABLED).toBe(true);

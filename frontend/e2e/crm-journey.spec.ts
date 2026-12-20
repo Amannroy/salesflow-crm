@@ -36,6 +36,9 @@ let rep1: Session;
 let leadId = "";
 let dealId = "";
 let leadsBefore = 0;
+// Rep 1's dashboard before the journey, so checks work with existing data.
+const before = { pipeline: 0, overdue: 0, won: 0 };
+const DEAL_VALUE = 125000.5;
 
 // Screenshots leave out transient toasts and the Next.js dev-mode indicator.
 const SHOT_STYLE = "[data-sonner-toaster], nextjs-portal { display: none !important; }";
@@ -51,6 +54,18 @@ const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 
 async function statValue(page: Page, testId: string): Promise<string> {
   return (await page.getByTestId(`${testId}-value`).innerText()).trim();
+}
+
+/** A displayed amount such as "₹1,25,000.50" as a number. */
+async function statAmount(page: Page, testId: string): Promise<number> {
+  return Number((await statValue(page, testId)).replace(/[^0-9.]/g, ""));
+}
+
+/** Waits until a dashboard amount equals `expected` (to the paisa). */
+async function expectAmount(page: Page, testId: string, expected: number) {
+  await expect
+    .poll(async () => Math.round((await statAmount(page, testId)) * 100))
+    .toBe(Math.round(expected * 100));
 }
 
 /** GET from the API inside the page, with that tab's own session token. */
@@ -134,6 +149,9 @@ test("4. admin and sales rep 1 sign in as separate sessions", async ({ browser }
   // The socket connection is up before anything is assigned.
   await expect(rep1.page.getByText("Live", { exact: true })).toBeVisible();
   leadsBefore = Number(await statValue(rep1.page, "stat-total-leads"));
+  before.pipeline = await statAmount(rep1.page, "stat-pipeline-value");
+  before.overdue = Number(await statValue(rep1.page, "stat-tasks-overdue"));
+  before.won = await statAmount(rep1.page, "stat-won-value");
 });
 
 test("5. admin creates a lead for rep 1 (with validation and duplicate errors)", async () => {
@@ -299,9 +317,10 @@ test("10. dashboard metrics reflect the new records", async () => {
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dashboard" }).click();
   await expect(page.getByTestId("stat-total-leads-value")).toHaveText(String(leadsBefore + 1));
   await expect(page.getByTestId("stat-active-deals-value")).toHaveText(/^[1-9]/);
-  await expect(page.getByTestId("stat-pipeline-value-value")).toContainText("1,25,000.50");
+  await expectAmount(page, "stat-pipeline-value", before.pipeline + DEAL_VALUE);
   await expect(page.getByTestId("stat-tasks-completed-value")).toHaveText(/^[1-9]/);
-  await expect(page.getByTestId("stat-tasks-overdue-value")).toHaveText("0");
+  // The journey's overdue task was completed, so it must not count.
+  await expect(page.getByTestId("stat-tasks-overdue-value")).toHaveText(String(before.overdue));
   await shot(page, "10-dashboard-sales-rep");
 });
 
@@ -429,7 +448,7 @@ test("13. notifications persist across reloads and missed ones are fetched after
 
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dashboard" }).click();
   await expect(page.getByTestId("stat-won-deals-value")).toHaveText(/^[1-9]/);
-  await expect(page.getByTestId("stat-won-value-value")).toContainText("1,25,000.50");
+  await expectAmount(page, "stat-won-value", before.won + DEAL_VALUE);
 });
 
 test("14. the layout works on a phone without horizontal scrolling", async () => {

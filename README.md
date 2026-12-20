@@ -10,7 +10,19 @@ SalesFlow CRM is a web app that helps a small sales team keep track of its work,
 
 There are two kinds of users. **Admins** see and manage everything. **Sales reps** only see the records assigned to them.
 
-**Status:** version 1.0.0 is complete and tested. It runs on your own computer; there is no public live demo.
+**Status:** complete, tested and deployed. Try the [live demo](#live-demo), or run it on your own computer with the [setup steps](#getting-started).
+
+## Live demo
+
+| What | Link |
+| --- | --- |
+| Web app | https://salesflow-crm-two.vercel.app |
+| API docs (Swagger) | https://salesflow-crm-api-vxpy.onrender.com/api/docs |
+| API health check | https://salesflow-crm-api-vxpy.onrender.com/api/health |
+
+- **The first visit can be slow.** Everything runs on free plans. The API sleeps after 15 minutes without visitors, and waking it takes about a minute. If sign-in fails with a connection error, wait a minute and try again, or open the API health check link first and wait for it to load. The database also pauses when idle, but wakes within a second or two.
+- **Demo accounts:** the passwords for the admin and the two sales rep accounts are shared privately with evaluators. They are never published here. You can also register your own account, which becomes a sales rep that sees only its own records.
+- **Demo data:** all names, companies, emails and phone numbers are made up. The data can be restored to a clean copy at any time; see [Configuration and deployment](docs/DEPLOYMENT.md#protecting-the-demo-data).
 
 ## Features
 
@@ -40,7 +52,8 @@ The browser tests took these screenshots, so the names in them are test data. [M
 | --- | --- |
 | Backend (API) | NestJS 12 with TypeScript, Prisma 7 ORM, JWT authentication, Socket.IO, Swagger |
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, TanStack Query |
-| Database | PostgreSQL 17, run with Docker |
+| Database | PostgreSQL: version 17 in Docker locally, Neon (PostgreSQL 18) in the cloud |
+| Hosting | Vercel (web app), Render (API), Neon (database), all on free plans |
 | Testing | Jest (unit and API tests), Playwright (browser tests), GitHub Actions (CI) |
 
 ## How it works
@@ -48,20 +61,20 @@ The browser tests took these screenshots, so the names in them are test data. [M
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["Next.js web app"]
+    UI["Next.js web app<br/>(hosted on Vercel)"]
   end
-  subgraph API["NestJS API"]
+  subgraph API["NestJS API (hosted on Render)"]
     REST["REST endpoints<br/>sign-in and role checks"]
     GW["Socket.IO<br/>live notifications"]
   end
-  DB[("PostgreSQL")]
+  DB[("PostgreSQL<br/>(Neon)")]
   UI -- "requests with a sign-in token" --> REST
   GW -- "new notifications" --> UI
   REST -- "reads and writes" --> DB
   REST -- "after each saved change" --> GW
 ```
 
-The web app sends every request to the API with the user's sign-in token. The API checks who the user is and what they may see, then saves the change and any notifications in one database transaction. Once the change is saved, it pushes the notification to the recipient over Socket.IO.
+The web app sends every request to the API over HTTPS with the user's sign-in token. The API checks who the user is and what they may see, then saves the change and any notifications in one database transaction. Once the change is saved, it pushes the notification to the recipient over Socket.IO.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the detailed diagrams: the database design, the sign-in flow and the notification flow.
 
@@ -134,7 +147,7 @@ These work once the app is running.
 
 ## Demo accounts
 
-`npm run db:seed` creates three accounts:
+On the live demo, the passwords are shared privately (see [Live demo](#live-demo)). Locally, `npm run db:seed` creates three accounts:
 
 | Email | Role | Password |
 | --- | --- | --- |
@@ -151,15 +164,16 @@ These work once the app is running.
 
 | Tests | Command | Latest result |
 | --- | --- | --- |
-| Backend unit tests | `cd backend; npm test` | 104 of 104 passed |
-| Backend API tests (separate test database) | `cd backend; npm run test:e2e` | 105 of 105 passed |
-| Browser tests (needs the running app) | `cd frontend; npm run test:browser` | 16 of 16 passed |
+| Backend unit tests | `cd backend; npm test` | 110 of 110 passed |
+| Backend API tests (separate test database) | `cd backend; npm run test:e2e` | 107 of 107 passed |
+| Browser tests (needs the running app) | `cd frontend; npm run test:browser` | 16 of 16 passed, both locally and against the live deployment |
 
 GitHub Actions runs all three, plus linting, type checks and production builds, on every pull request into, and every push to, `develop` or `main`. Both branches are protected: changes reach them only through a pull request whose checks have all passed. [docs/TESTING.md](docs/TESTING.md) explains what each test covers and how to reproduce the results.
 
 ## Known limitations
 
-- **Not deployed:** there's no hosting setup, such as HTTPS, app containers or secret management.
+- **Free hosting:** the API sleeps after 15 idle minutes, and the first request after that takes about a minute. The free plans also cap monthly usage: 750 server hours on Render, and 100 compute hours and 1 GB of storage on Neon. Vercel's free plan is for non-commercial use.
+- **Rate limit relies on the host:** sign-in attempts are counted per visitor using the `True-Client-IP` header that Render's network sets. This was tested, but Render doesn't officially document it.
 - **One server only:** live connections and rate-limit counters live in the API's memory, so running several API servers would need extra infrastructure, such as Redis.
 - **No refresh tokens:** a session lasts one hour, with no server-side sign-out. The sign-in token is kept in the browser tab's session storage.
 - **Email checks reveal accounts:** registering or adding a lead with an email that already exists returns an error, which shows that the email is in use.
@@ -175,7 +189,7 @@ GitHub Actions runs all three, plus linting, type checks and production builds, 
 | [docs/API.md](docs/API.md) | Every API endpoint, permissions, the dashboard and notification formats, and business rules |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System, database, sign-in and notification diagrams, and the frontend design |
 | [docs/TESTING.md](docs/TESTING.md) | Detailed test results and how to run them |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Configuration, scripts, production builds and all limitations |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | The live deployment (Vercel, Render, Neon), configuration, scripts and all limitations |
 | [docs/DEMO.md](docs/DEMO.md) | A step-by-step demo script |
 
 ## AI assistance disclosure

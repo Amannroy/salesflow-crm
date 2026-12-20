@@ -8,6 +8,11 @@ export interface EnvironmentVariables {
   AUTH_RATE_TTL_SECONDS: number;
   /** Serve Swagger UI and the OpenAPI document. Default: off in production. */
   SWAGGER_ENABLED: boolean;
+  /**
+   * Request header that the hosting edge overwrites with the real client
+   * IP (e.g. `true-client-ip` on Render). Empty = use the socket address.
+   */
+  CLIENT_IP_HEADER: string;
 }
 
 function readPositiveInt(
@@ -114,6 +119,17 @@ export function validateEnv(
     errors.push('SWAGGER_ENABLED must be "true" or "false"');
   }
 
+  // Only set this to a header the hosting edge always overwrites; a header
+  // the client controls would let it pick its own rate-limit bucket.
+  const clientIpHeader = readString(
+    config,
+    'CLIENT_IP_HEADER',
+    '',
+  ).toLowerCase();
+  if (clientIpHeader && !/^[a-z0-9-]{1,64}$/.test(clientIpHeader)) {
+    errors.push('CLIENT_IP_HEADER must be an HTTP header name');
+  }
+
   // Never echo the secret itself in error messages.
   const jwtSecret = readString(config, 'JWT_SECRET', '');
   if (!jwtSecret) {
@@ -144,5 +160,6 @@ export function validateEnv(
     AUTH_RATE_LIMIT: authRateLimit,
     AUTH_RATE_TTL_SECONDS: authRateTtlSeconds,
     SWAGGER_ENABLED: swaggerRaw === 'true',
+    CLIENT_IP_HEADER: clientIpHeader,
   };
 }
