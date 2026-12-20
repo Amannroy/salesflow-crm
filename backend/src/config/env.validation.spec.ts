@@ -76,6 +76,23 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('TRUST_PROXY', () => {
+    it('defaults to 0 (no proxy trusted)', () => {
+      expect(validateEnv({ ...REQUIRED }).TRUST_PROXY).toBe(0);
+    });
+
+    it('accepts a hop count and rejects anything else', () => {
+      expect(validateEnv({ ...REQUIRED, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(
+        2,
+      );
+      for (const bad of ['true', '-1', '1.5', '11']) {
+        expect(() => validateEnv({ ...REQUIRED, TRUST_PROXY: bad })).toThrow(
+          /TRUST_PROXY/,
+        );
+      }
+    });
+  });
+
   describe('SWAGGER_ENABLED', () => {
     it('is on by default outside production and off in production', () => {
       expect(validateEnv({ ...REQUIRED }).SWAGGER_ENABLED).toBe(true);

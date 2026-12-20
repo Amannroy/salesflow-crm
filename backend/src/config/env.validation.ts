@@ -8,6 +8,11 @@ export interface EnvironmentVariables {
   AUTH_RATE_TTL_SECONDS: number;
   /** Serve Swagger UI and the OpenAPI document. Default: off in production. */
   SWAGGER_ENABLED: boolean;
+  /**
+   * Number of reverse proxies in front of the API whose X-Forwarded-For
+   * entries are trusted (Express "trust proxy" hop count). 0 = none.
+   */
+  TRUST_PROXY: number;
 }
 
 function readPositiveInt(
@@ -114,6 +119,13 @@ export function validateEnv(
     errors.push('SWAGGER_ENABLED must be "true" or "false"');
   }
 
+  // Hop count, not `true`: trusting every hop would let a client pick its
+  // own IP by sending X-Forwarded-For and so dodge the rate limit.
+  const trustProxy = Number(readString(config, 'TRUST_PROXY', '0'));
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
+    errors.push('TRUST_PROXY must be an integer between 0 and 10');
+  }
+
   // Never echo the secret itself in error messages.
   const jwtSecret = readString(config, 'JWT_SECRET', '');
   if (!jwtSecret) {
@@ -144,5 +156,6 @@ export function validateEnv(
     AUTH_RATE_LIMIT: authRateLimit,
     AUTH_RATE_TTL_SECONDS: authRateTtlSeconds,
     SWAGGER_ENABLED: swaggerRaw === 'true',
+    TRUST_PROXY: trustProxy,
   };
 }

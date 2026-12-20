@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { getOptionsToken } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { applyTrustProxy } from '../src/app.setup';
 import { createTestApp, resetDatabase } from './utils/test-app';
 
 /**
@@ -60,5 +61,49 @@ describe('Auth rate limiting (e2e)', () => {
       await api().get('/api/health').expect(200);
       await api().get('/api/auth/me').expect(401); // auth error, not 429
     }
+  });
+});
+
+/**
+ * Behind one trusted proxy (TRUST_PROXY=1), the proxy appends the real
+ * client address as the last X-Forwarded-For entry. Here supertest plays
+ * the proxy: the header it sends is what the API would receive.
+ */
+describe('Auth rate limiting behind a proxy (e2e)', () => {
+  let app: INestApplication<App>;
+  const api = () => request(app.getHttpServer());
+
+  const loginFrom = (forwardedFor: string) =>
+    api()
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', forwardedFor)
+      .send({ email: 'nobody@example.com', password: 'Wrong-Password-1' });
+
+  beforeAll(async () => {
+    app = await createTestApp((builder) =>
+      builder.overrideProvider(getOptionsToken()).useValue({
+        throttlers: [{ limit: LIMIT, ttl: 60_000 }],
+      }),
+    );
+    applyTrustProxy(app, 1);
+    await resetDatabase(app);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('ignores client-forged X-Forwarded-For entries', async () => {
+    const client = '203.0.113.7';
+    for (let i = 0; i < LIMIT; i++) {
+      await loginFrom(`10.0.0.${i}, ${client}`).expect(401);
+    }
+    // A new forged address does not buy a fresh allowance.
+    await loginFrom(`10.0.0.99, ${client}`).expect(429);
+    await loginFrom(client).expect(429);
+  });
+
+  it('gives each real client its own limit', async () => {
+    await loginFrom('198.51.100.9').expect(401);
   });
 });
